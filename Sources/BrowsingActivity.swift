@@ -4,6 +4,29 @@ import WebKit
 enum BrowsingActivity {
     static let type = "local.jmb.browser.view-page"
 
+    // Add the browser product tokens that WebKit omits for embedded views.
+    // WebKit still chooses the platform and form factor in the UA prefix.
+    static let tabUserAgentSuffix: String = {
+        let os = ProcessInfo.processInfo.operatingSystemVersion
+        var version = "\(os.majorVersion).\(os.minorVersion)"
+        #if os(macOS)
+        if let safari = Bundle(url: URL(fileURLWithPath: "/Applications/Safari.app")),
+           let installed = safari.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String,
+           installed.range(of: #"^[0-9]+(\.[0-9]+)*$"#, options: .regularExpression) != nil {
+            version = installed.split(separator: ".").prefix(2).joined(separator: ".")
+        }
+        #endif
+        return "Version/" + version + " Safari/605.1.15 JMB"
+    }()
+
+    @MainActor static func configureTab(_ config: WKWebViewConfiguration) {
+        let platformToken = config.applicationNameForUserAgent ?? ""
+        let suffix = tabUserAgentSuffix
+        if platformToken.isEmpty { config.applicationNameForUserAgent = suffix }
+        else { config.applicationNameForUserAgent = platformToken + " " + suffix }
+        WebPrivacy.configure(config)
+    }
+
     static func isWeb(_ url: URL) -> Bool {
         ["http", "https"].contains(url.scheme?.lowercased() ?? "") && url.host != nil
     }

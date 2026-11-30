@@ -199,7 +199,7 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
     private func makeView(_ t: Tab) -> WKWebView {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = t.store
-        WebPrivacy.configure(config)
+        BrowsingActivity.configureTab(config)
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         if !t.isPrivate { CacheCare.use(config.websiteDataStore, profile: "browser", defaults: defaults) }
         let scripts = config.userContentController

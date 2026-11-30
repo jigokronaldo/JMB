@@ -201,8 +201,8 @@
 				"INFOPLIST_FILE" = "Mobile/Info.plist";
 				"CODE_SIGN_STYLE" = "Automatic";
 				"SDKROOT" = "iphoneos";
-				"MARKETING_VERSION" = "0.4.2";
-				"CURRENT_PROJECT_VERSION" = "8";
+				"MARKETING_VERSION" = "0.4.3";
+				"CURRENT_PROJECT_VERSION" = "9";
 				"TARGETED_DEVICE_FAMILY" = "1,2";
 				"IPHONEOS_DEPLOYMENT_TARGET" = "17.0";
 				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
@@ -219,8 +219,8 @@
 				"INFOPLIST_FILE" = "Mobile/Info.plist";
 				"CODE_SIGN_STYLE" = "Automatic";
 				"SDKROOT" = "iphoneos";
-				"MARKETING_VERSION" = "0.4.2";
-				"CURRENT_PROJECT_VERSION" = "8";
+				"MARKETING_VERSION" = "0.4.3";
+				"CURRENT_PROJECT_VERSION" = "9";
 				"TARGETED_DEVICE_FAMILY" = "1,2";
 				"IPHONEOS_DEPLOYMENT_TARGET" = "17.0";
 				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
@@ -361,8 +361,8 @@
 				"INFOPLIST_FILE" = "Resources/Info.plist";
 				"CODE_SIGN_STYLE" = "Automatic";
 				"SDKROOT" = "macosx";
-				"MARKETING_VERSION" = "0.4.2";
-				"CURRENT_PROJECT_VERSION" = "8";
+				"MARKETING_VERSION" = "0.4.3";
+				"CURRENT_PROJECT_VERSION" = "9";
 				"MACOSX_DEPLOYMENT_TARGET" = "13.0";
 				"SUPPORTED_PLATFORMS" = "macosx";
 			};
@@ -376,8 +376,8 @@
 				"INFOPLIST_FILE" = "Resources/Info.plist";
 				"CODE_SIGN_STYLE" = "Automatic";
 				"SDKROOT" = "macosx";
-				"MARKETING_VERSION" = "0.4.2";
-				"CURRENT_PROJECT_VERSION" = "8";
+				"MARKETING_VERSION" = "0.4.3";
+				"CURRENT_PROJECT_VERSION" = "9";
 				"MACOSX_DEPLOYMENT_TARGET" = "13.0";
 				"SUPPORTED_PLATFORMS" = "macosx";
 			};

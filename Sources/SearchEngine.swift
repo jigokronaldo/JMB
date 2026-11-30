@@ -13,7 +13,12 @@ enum SearchEngine: String, CaseIterable {
 
     func search(_ query: String) -> URL {
         var components = URLComponents(url:endpoint,resolvingAgainstBaseURL:false)!
-        components.queryItems = [URLQueryItem(name:"q",value:query)]
+        var items = [URLQueryItem(name:"q",value:query)]
+        if self == .google {
+            items.append(URLQueryItem(name: "hl", value: "ko"))
+            items.append(URLQueryItem(name: "gl", value: "hk"))
+        }
+        components.queryItems = items
         // Search providers interpret a raw plus as a space in form-encoded queries.
         components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(of:"+",with:"%2B")
         return components.url!

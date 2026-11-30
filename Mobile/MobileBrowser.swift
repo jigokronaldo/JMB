@@ -51,7 +51,7 @@ final class MobileTab: NSObject, ObservableObject, Identifiable, WKNavigationDel
         guard let url, web == nil else { return }
         let config = WKWebViewConfiguration()
         config.websiteDataStore = store
-        WebPrivacy.configure(config)
+        BrowsingActivity.configureTab(config)
         config.allowsInlineMediaPlayback = true
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         if !isPrivate { CacheCare.use(config.websiteDataStore, profile: "browser") }
