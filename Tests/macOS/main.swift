@@ -136,6 +136,17 @@ MainActor.assumeIsolated {
         precondition(config.defaultWebpagePreferences.isLockdownModeEnabled && config.userContentController.userScripts.isEmpty)
         if #available(macOS 14, *) { precondition(config.websiteDataStore.identifier == discord.storeID) }
         browser.togglePanel()
+        browser.window.setContentSize(NSSize(width: 1250, height: 680))
+        browser.window.contentView?.layoutSubtreeIfNeeded()
+        let right = browser.panel!
+        let rightWidth = right.frame.width
+        browser.row.setPosition(410, ofDividerAt: 0)
+        browser.window.contentView?.layoutSubtreeIfNeeded()
+        precondition(abs(panel.frame.width - 410) <= 1 && abs(right.frame.width - rightWidth) <= 1)
+        browser.row.setPosition(browser.row.bounds.width - 380 - browser.row.dividerThickness, ofDividerAt: 1)
+        browser.window.contentView?.layoutSubtreeIfNeeded()
+        precondition(abs(right.frame.width - 380) <= 1 && abs(panel.frame.width - 410) <= 1)
+        precondition(panel.web === released)
         browser.toggleDirect()
         precondition(browser.direct?.chat.service == .instagram && browser.panel != nil)
         precondition(panel.web.navigationDelegate == nil && panel.web.uiDelegate == nil)

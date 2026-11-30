@@ -22,6 +22,49 @@ private enum Pane: String, Identifiable {
     var chatService: ChatService? {
         switch self { case .direct: return .instagram; case .discord: return .discord; case .gpt: return nil }
     }
+    var defaultWidth: CGFloat {
+        switch self { case .direct: return 265; case .discord: return 330; case .gpt: return 290 }
+    }
+    var minimumWidth: CGFloat { self == .gpt ? 260 : 230 }
+}
+
+private struct SidecarDivider: View {
+    static let thickness: CGFloat = 16
+    let pane: Pane
+    let width: CGFloat
+    let maximum: CGFloat
+    let resize: (CGFloat) -> Void
+    @State private var startWidth: CGFloat?
+
+    private func setWidth(_ value: CGFloat) {
+        resize(min(max(value, pane.minimumWidth), maximum))
+    }
+
+    var body: some View {
+        ZStack {
+            Divider()
+            Capsule().fill(.secondary).frame(width: 3, height: 30)
+        }
+        .frame(width: Self.thickness).frame(maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global)
+            .onChanged { drag in
+                let start = startWidth ?? width
+                startWidth = start
+                setWidth(start + drag.translation.width * (pane == .gpt ? -1 : 1))
+            }
+            .onEnded { _ in startWidth = nil })
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel((pane.chatService?.title ?? "GPT") + " 너비")
+        .accessibilityValue("\(Int(width.rounded()))포인트")
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: setWidth(width + 32)
+            case .decrement: setWidth(width - 32)
+            @unknown default: break
+            }
+        }
+    }
 }
 
 private struct Surface: UIViewRepresentable {
@@ -165,21 +208,34 @@ struct BrowserWindow: View {
     @State private var panes: [Pane] = []
     @State private var editAddress = false
     @State private var compactPane: Pane?
+    @State private var paneWidths: [Pane: CGFloat] = [:]
+    @State private var sheetHeight: PresentationDetent = .medium
     @Environment(\.horizontalSizeClass) private var sizeClass
     var body: some View {
         GeometryReader { geometry in
             let inline = sizeClass == .regular && geometry.size.width >= 720
             let both = geometry.size.width >= 980
             let visible = both ? panes : Array(panes.suffix(1))
+            let chat = inline ? visible.first(where: { $0.chatService != nil }) : nil
+            let hasGPT = inline && visible.contains(.gpt)
+            let dividers = CGFloat((chat == nil ? 0 : 1) + (hasGPT ? 1 : 0))
+            let budget = geometry.size.width - 300 - dividers * SidecarDivider.thickness
+            let chatWidth = chat.map { min(paneWidths[$0] ?? $0.defaultWidth, budget - (hasGPT ? Pane.gpt.minimumWidth : 0)) } ?? 0
+            let gptWidth = hasGPT ? min(paneWidths[.gpt] ?? Pane.gpt.defaultWidth, budget - chatWidth) : 0
             VStack(spacing: 0) {
                 AddressBar(tab: browser.active, edit: $editAddress, appearance: $appearance, newPrivate: { browser.add(isPrivate: true); editAddress = true }) { pane in toggle(pane, inline: inline, both: both) }.id(browser.selected)
                 Divider()
                 HStack(spacing: 0) {
-                    if inline, let chat = visible.first(where: { $0.chatService != nil }) {
-                        panel(chat).frame(width: chat == .discord ? 330 : 265); Divider()
+                    if let chat {
+                        panel(chat).frame(width: chatWidth)
+                        SidecarDivider(pane: chat, width: chatWidth, maximum: budget - gptWidth) { paneWidths[chat] = $0 }
+                            .id(chat)
                     }
                     Page(tab: browser.active) { editAddress = true }
-                    if inline && visible.contains(.gpt) { Divider(); panel(.gpt).frame(width: 290) }
+                    if hasGPT {
+                        SidecarDivider(pane: .gpt, width: gptWidth, maximum: budget - chatWidth) { paneWidths[.gpt] = $0 }
+                        panel(.gpt).frame(width: gptWidth)
+                    }
                 }
                 Divider()
                 HStack(spacing: 0) {
@@ -200,7 +256,10 @@ struct BrowserWindow: View {
                 }.padding(.horizontal, 4)
             }
             .sheet(item: $compactPane, onDismiss: { if compactPane != .gpt && !panes.contains(.gpt) { browser.closeQuestion() } }) { pane in
-                panel(pane).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+                panel(pane)
+                    .presentationDetents([.fraction(0.32), .medium, .fraction(0.75), .large], selection: $sheetHeight)
+                    .presentationDragIndicator(.visible)
+                    .presentationContentInteraction(.resizes)
             }
             .onChange(of: inline) { _, wide in
                 if wide, let pane = compactPane { panes = [pane]; compactPane = nil }

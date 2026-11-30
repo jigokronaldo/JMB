@@ -41,7 +41,8 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
     let vpn = ProtonVPN()
     let address = searchField("주소 또는 검색어")
     let page = NSView()
-    let row = NSStackView()
+    private let columns = NSSplitViewController()
+    var row: NSSplitView { columns.splitView }
     let tabBar = NSStackView()
     let tabsScroll = NSScrollView()
     let notice = NSTextField(wrappingLabelWithString: "")
@@ -59,7 +60,7 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
     var current = 0
     var active: Tab { tabs[current] }
     var direct: DirectPanel?
-    private var directLine: NSBox?
+    private var chatWidths: [ChatService: CGFloat] = [:]
     var panel: SidePanel?
     var panelWindow: NSWindow?
     var startPage: StartPage?
@@ -71,7 +72,7 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
     private var saveWork: DispatchWorkItem?
     private var checks = Set<UUID>()
     private var downloads: [ObjectIdentifier: WKDownload] = [:]
-    private var separator: NSBox?
+    private var gptWidth: CGFloat = 320
     private let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard, idleDelay: TimeInterval = 120) {
@@ -127,9 +128,12 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         noticeBar = stack([notice,NSView(),retry,alternate],spacing:6)
         noticeBar.edgeInsets = .init(top:4,left:12,bottom:4,right:12)
         noticeBar.isHidden = true
-        row.orientation = .horizontal; row.spacing = 0; row.alignment = .top; row.distribution = .fill
-        row.addArrangedSubview(page); page.heightAnchor.constraint(equalTo:row.heightAnchor).isActive = true
-        let contents = stack([nav,line(),noticeBar,row,line(),bar],vertical:true,spacing:0)
+        row.isVertical = true
+        row.dividerStyle = .thin
+        let content = splitItem(page, minimum: 330)
+        content.holdingPriority = NSLayoutConstraint.Priority(240)
+        columns.addSplitViewItem(content)
+        let contents = stack([nav,line(),noticeBar,columns.view,line(),bar],vertical:true,spacing:0)
         fill(contents,in:root)
         for v in contents.arrangedSubviews { v.widthAnchor.constraint(equalTo:contents.widthAnchor).isActive = true }
     }
@@ -468,11 +472,38 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
     @objc func toggleDirect() { toggleChat(.instagram) }
     @objc func toggleDiscord() { toggleChat(.discord) }
 
+    private func splitItem(_ view: NSView, minimum: CGFloat) -> NSSplitViewItem {
+        let controller = NSViewController()
+        controller.view = view
+        let item = NSSplitViewItem(viewController: controller)
+        item.minimumThickness = minimum
+        item.canCollapse = false
+        return item
+    }
+
+    private func removeColumn(_ view: NSView) {
+        if let item = columns.splitViewItems.first(where: { $0.viewController.view === view }) {
+            columns.removeSplitViewItem(item)
+        }
+    }
+
+    private func openColumn(_ view: NSView, onLeft: Bool, width: CGFloat, minimum: CGFloat) {
+        let item = splitItem(view, minimum: minimum)
+        item.holdingPriority = NSLayoutConstraint.Priority(260)
+        columns.insertSplitViewItem(item, at: onLeft ? 0 : columns.splitViewItems.count)
+        updateMinimum()
+        window.contentView?.layoutSubtreeIfNeeded()
+        let divider = onLeft ? 0 : columns.splitViewItems.count - 2
+        let position = onLeft ? width : row.bounds.width - width - row.dividerThickness
+        row.setPosition(position, ofDividerAt: divider)
+    }
+
     func dismissChat() {
         if let d = direct {
-            d.chat.stop(); row.removeArrangedSubview(d); d.removeFromSuperview()
-            if let directLine { row.removeArrangedSubview(directLine); directLine.removeFromSuperview() }
-            direct = nil; directLine = nil
+            chatWidths[d.chat.service] = d.frame.width
+            d.chat.stop()
+            removeColumn(d)
+            direct = nil
             updateMinimum()
         }
     }
@@ -488,13 +519,11 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
             if owner != nil { self.addPrivateTab() } else { self.addTab() }
             self.navigate(url)
         }
-        let sep = line(vertical:true); directLine = sep
-        row.insertArrangedSubview(d,at:0); row.insertArrangedSubview(sep,at:1)
-        NSLayoutConstraint.activate([d.widthAnchor.constraint(equalToConstant:350),d.heightAnchor.constraint(equalTo:row.heightAnchor),sep.heightAnchor.constraint(equalTo:row.heightAnchor)])
-        updateMinimum()
+        openColumn(d, onLeft: true, width: chatWidths[service] ?? 350, minimum: 240)
     }
     private func updateMinimum() {
-        let width: CGFloat = (direct == nil ? 0 : 351) + (panel != nil && panelWindow == nil ? 321 : 0) + 330
+        let width = columns.splitViewItems.reduce(CGFloat.zero) { $0 + $1.minimumThickness }
+            + CGFloat(columns.splitViewItems.count - 1) * row.dividerThickness
         window.minSize.width = max(740,width)
         if window.frame.width < window.minSize.width {
             var f = window.frame; f.size.width = window.minSize.width; window.setFrame(f,display:true)
@@ -510,20 +539,14 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         }
         p.detach = { [weak self] in self?.toggleDetach() }
         p.dismiss = { [weak self] in self?.dismissPanel() }
-        dock(p); updateMinimum(); window.makeFirstResponder(p.question)
+        dock(p); window.makeFirstResponder(p.question)
     }
-    private var panelWidth: NSLayoutConstraint?
-    private var panelHeight: NSLayoutConstraint?
     private func dock(_ p: SidePanel) {
-        let sep = line(vertical:true); separator = sep; row.addArrangedSubview(sep); row.addArrangedSubview(p)
-        sep.heightAnchor.constraint(equalTo:row.heightAnchor).isActive = true
-        panelWidth = p.widthAnchor.constraint(equalToConstant:320); panelHeight = p.heightAnchor.constraint(equalTo:row.heightAnchor)
-        panelWidth?.isActive = true; panelHeight?.isActive = true
+        openColumn(p, onLeft: false, width: gptWidth, minimum: 300)
     }
     private func undock(_ p: SidePanel) {
-        panelWidth?.isActive = false; panelHeight?.isActive = false
-        if let separator { row.removeArrangedSubview(separator); separator.removeFromSuperview(); self.separator = nil }
-        row.removeArrangedSubview(p); p.removeFromSuperview()
+        gptWidth = p.frame.width
+        removeColumn(p)
     }
     @objc func toggleDetach() {
         if panel == nil { togglePanel() }
