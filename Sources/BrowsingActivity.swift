@@ -1,0 +1,72 @@
+import Foundation
+import WebKit
+
+enum BrowsingActivity {
+    static let type = "local.jmb.browser.view-page"
+
+    static func isWeb(_ url: URL) -> Bool {
+        ["http", "https"].contains(url.scheme?.lowercased() ?? "") && url.host != nil
+    }
+
+    static func shareable(_ url: URL?) -> URL? {
+        guard let url, isWeb(url), url.user == nil, url.password == nil else { return nil }
+        return url
+    }
+
+    static func destination(_ text: String, using engine: SearchEngine = .google) -> URL? {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return nil }
+        if let url = URL(string: value), isWeb(url) { return url }
+        if !value.contains(where: { $0.isWhitespace }), let url = URL(string: "https://" + value),
+           let host = url.host, host.contains(".") || host == "localhost" || host.contains(":") { return url }
+        return engine.search(value)
+    }
+
+    static func configure(_ activity: NSUserActivity, url: URL) {
+        activity.title = url.host ?? "JMB"
+        activity.webpageURL = url
+        activity.isEligibleForHandoff = true
+        activity.isEligibleForSearch = false
+        activity.isEligibleForPublicIndexing = false
+    }
+
+    static func receivedURL(_ activity: NSUserActivity) -> URL? {
+        activity.activityType == type ? shareable(activity.webpageURL) : nil
+    }
+}
+
+@MainActor
+enum CacheCare {
+    private static var pending: Set<String> = []
+    static let types = Set([WKWebsiteDataTypeDiskCache])
+    private static var scheduled: Set<String> = []
+
+    // One daily wakeup per persistent store while the app is running.
+    static func use(_ store: WKWebsiteDataStore, profile: String, defaults: UserDefaults = .standard) {
+        guard scheduled.insert(profile).inserted else { return }
+        maintain(store, profile: profile, defaults: defaults) {
+            let stamp = defaults.object(forKey: "cache-cleaned." + profile) as? Date ?? Date()
+            let delay = max(1, min(86400, stamp.addingTimeInterval(86400).timeIntervalSinceNow))
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+                scheduled.remove(profile)
+                use(store, profile: profile, defaults: defaults)
+            }
+        }
+    }
+
+    static func maintain(_ store: WKWebsiteDataStore, profile: String, defaults: UserDefaults = .standard,
+                         now: Date = Date(), completion: (() -> Void)? = nil) {
+        let key = "cache-cleaned." + profile
+        let last = defaults.object(forKey: key) as? Date
+        guard last.map({ now.timeIntervalSince($0) >= 86400 || $0 > now }) ?? true,
+              pending.insert(key).inserted else { completion?(); return }
+        guard last != nil else {
+            defaults.set(now, forKey: key); pending.remove(key); completion?(); return
+        }
+        store.removeData(ofTypes: types, modifiedSince: .distantPast) {
+            defaults.set(now, forKey: key)
+            pending.remove(key)
+            completion?()
+        }
+    }
+}

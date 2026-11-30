@@ -1,0 +1,197 @@
+import SwiftUI
+import WebKit
+
+@main
+struct JMBApp: App {
+    var body: some Scene { WindowGroup { BrowserWindow() } }
+}
+
+private enum Pane: String, Identifiable {
+    case direct, gpt
+    var id: Self { self }
+}
+
+private struct Surface: UIViewRepresentable {
+    let web: WKWebView
+    func makeUIView(context: Context) -> WKWebView { web }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
+private struct TabButton: View {
+    @ObservedObject var tab: MobileTab
+    let selected: Bool
+    let select: () -> Void
+    let close: () -> Void
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: select) { Text((tab.isPrivate ? "비공개 · " : "") + tab.title).lineLimit(1).frame(minWidth: 48, maxWidth: 125, minHeight: 44).padding(.leading, 8) }
+                .accessibilityAddTraits(selected ? .isSelected : [])
+            Button(action: close) { Image(systemName: "xmark").font(.caption.weight(.semibold)).frame(width: 44, height: 44) }
+                .accessibilityLabel(tab.title + " 탭 닫기")
+        }.foregroundStyle(selected ? Color.accentColor : Color.secondary)
+            .background(selected ? Color.accentColor.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 10))
+    }
+}
+
+private struct Page: View {
+    @ObservedObject var tab: MobileTab
+    let focus: () -> Void
+    var body: some View {
+        ZStack {
+            if let web = tab.web { Surface(web: web).id(ObjectIdentifier(web)) }
+            else {
+                VStack(spacing: 12) {
+                    Image("Wave").resizable().frame(width: 62, height: 62).accessibilityHidden(true)
+                    Text("JMB").font(.largeTitle.bold())
+                    Button("주소 또는 검색어 입력", action: focus).buttonStyle(.bordered)
+                }
+            }
+            if let error = tab.error {
+                VStack(spacing: 12) {
+                    Text("페이지를 열 수 없어요").font(.headline)
+                    Text(error).font(.callout)
+                    Button("다시 시도") { tab.reload() }.buttonStyle(.bordered)
+                }.padding().frame(maxWidth: .infinity, maxHeight: .infinity).background(.background)
+            }
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+private struct AddressBar: View {
+    @ObservedObject var tab: MobileTab
+    @AppStorage("searchEngine") private var engine = SearchEngine.google.rawValue
+    @Binding var edit: Bool
+    @FocusState private var focused: Bool
+    @State private var text = ""
+    @State private var providerMessage = ""
+    let newPrivate: () -> Void
+    let toggle: (Pane) -> Void
+    var body: some View {
+        HStack(spacing: 4) {
+            Button { tab.web?.goBack() } label: { Image(systemName: "chevron.backward").frame(width: 44, height: 44) }
+                .disabled(!tab.back).accessibilityLabel("뒤로")
+            TextField("주소 또는 검색어", text: $text)
+                .keyboardType(.webSearch).textInputAutocapitalization(.never).autocorrectionDisabled()
+                .submitLabel(.go).focused($focused).textFieldStyle(.roundedBorder)
+                .onSubmit {
+                    if let url = BrowsingActivity.destination(text, using: SearchEngine(rawValue: engine) ?? .google) { tab.visit(url) }
+                    focused = false
+                }
+            Menu {
+                Button("새 개인정보 보호 탭", systemImage: "eye.slash") { newPrivate() }
+                Button("앞으로", systemImage: "chevron.forward") { tab.web?.goForward() }.disabled(!tab.forward)
+                Button("새로고침", systemImage: "arrow.clockwise") { tab.reload() }.disabled(tab.url == nil)
+                if let url = BrowsingActivity.shareable(tab.url) { ShareLink(item: url) { Label("공유", systemImage: "square.and.arrow.up") } }
+                Button("Instagram DM", systemImage: "bubble.left") { toggle(.direct) }
+                Button("패스키 제공자 설정", systemImage: "key") {
+                    Task { providerMessage = await Passkeys.configureProvider() }
+                }
+                Picker("검색 엔진", selection: $engine) { ForEach(SearchEngine.allCases, id: \.rawValue) { Text($0.rawValue).tag($0.rawValue) } }
+            } label: { Image(systemName: "ellipsis.circle").frame(width: 44, height: 44) }.accessibilityLabel("브라우저 메뉴")
+            Button { toggle(.gpt) } label: { Text("GPT").font(.subheadline.bold()).frame(minWidth: 44, minHeight: 44) }
+                .accessibilityLabel("GPT 사이드카")
+        }.padding(.horizontal, 4)
+            .alert("패스키 자동 완성", isPresented: Binding(get: { !providerMessage.isEmpty }, set: { if !$0 { providerMessage = "" } })) {
+                Button("확인") { providerMessage = "" }
+            } message: { Text(providerMessage) }
+            .onAppear { text = tab.url?.absoluteString ?? ""; focused = edit }
+            .onChange(of: tab.url) { _, url in if !focused { text = url?.absoluteString ?? "" } }
+            .onChange(of: edit) { _, value in focused = value }
+            .onChange(of: focused) { _, value in edit = value; if !value { text = tab.url?.absoluteString ?? "" } }
+    }
+}
+
+struct BrowserWindow: View {
+    @StateObject private var browser = MobileBrowser()
+    @StateObject private var question = Question()
+    @Environment(\.scenePhase) private var phase
+    @State private var panes: [Pane] = []
+    @State private var editAddress = false
+    @State private var compactPane: Pane?
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    var body: some View {
+        GeometryReader { geometry in
+            let inline = sizeClass == .regular && geometry.size.width >= 720
+            let both = geometry.size.width >= 980
+            let visible = both ? panes : Array(panes.suffix(1))
+            VStack(spacing: 0) {
+                AddressBar(tab: browser.active, edit: $editAddress, newPrivate: { browser.add(isPrivate: true); editAddress = true }) { pane in toggle(pane, inline: inline, both: both) }.id(browser.selected)
+                Divider()
+                HStack(spacing: 0) {
+                    if inline && visible.contains(.direct) { panel(.direct).frame(width: 265); Divider() }
+                    Page(tab: browser.active) { editAddress = true }
+                    if inline && visible.contains(.gpt) { Divider(); panel(.gpt).frame(width: 290) }
+                }
+                Divider()
+                HStack(spacing: 0) {
+                    ScrollViewReader { reader in
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 3) {
+                                ForEach(browser.tabs) { tab in
+                                    TabButton(tab: tab, selected: browser.selected == tab.id, select: {
+                                        editAddress = false; browser.select(tab)
+                                    }, close: { browser.close(tab) }).id(tab.id)
+                                }
+                            }
+                        }.scrollIndicators(.hidden)
+                            .onChange(of: browser.selected, initial: true) { _, id in reader.scrollTo(id, anchor: .center) }
+                    }
+                    Button { browser.add(); editAddress = true } label: { Image(systemName: "plus").frame(width: 44, height: 44) }
+                        .keyboardShortcut("t").accessibilityLabel("새 탭 추가").accessibilityIdentifier("addTab")
+                }.padding(.horizontal, 4)
+            }
+            .sheet(item: $compactPane, onDismiss: { if compactPane != .gpt && !panes.contains(.gpt) { question.stop() } }) { pane in
+                panel(pane).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
+            }
+            .onChange(of: inline) { _, wide in
+                if wide, let pane = compactPane { panes = [pane]; compactPane = nil }
+                else if !wide { compactPane = panes.last; panes = [] }
+            }
+            .background {
+                HStack {
+                    Button("주소", action: { editAddress = true }).keyboardShortcut("l")
+                    Button("탭 닫기", action: { browser.close(browser.active) }).keyboardShortcut("w")
+                    Button("새로고침", action: { browser.active.reload() }).keyboardShortcut("r")
+                }.opacity(0).accessibilityHidden(true).allowsHitTesting(false)
+            }
+        }
+        .tint(Color(uiColor: .systemTeal))
+        .onOpenURL { if BrowsingActivity.isWeb($0) { browser.resume($0) } }
+        .onContinueUserActivity(BrowsingActivity.type) { if let url = BrowsingActivity.receivedURL($0) { browser.resume(url) } }
+        .background { ActivityPublisher(tab: browser.active) }
+        .onChange(of: phase) { _, value in if value == .background { browser.save() } }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in browser.trim(keeping: 1) }
+    }
+    private func toggle(_ pane: Pane, inline: Bool, both: Bool) {
+        editAddress = false
+        if !inline { compactPane = pane; return }
+        if !both, panes.last != pane {
+            if panes.last == .gpt { question.stop() }
+            panes = [pane]; return
+        }
+        if panes.contains(pane) { panes.removeAll { $0 == pane }; if pane == .gpt { question.stop() } }
+        else { panes.append(pane) }
+    }
+    @ViewBuilder private func panel(_ pane: Pane) -> some View {
+        let close = {
+            if pane == .gpt { question.stop() }
+            panes.removeAll { $0 == pane }; compactPane = nil
+        }
+        if pane == .gpt { AssistantPane(question: question, browser: browser, tab: browser.active, close: close) }
+        else {
+            VStack(spacing: 0) {
+                HStack { Text("Instagram DM").font(.headline); Spacer(); Button("닫기", action: close).frame(minHeight: 44) }.padding(.horizontal)
+                DirectWeb { url in close(); browser.add(url) }
+            }
+        }
+    }
+}
+
+private struct ActivityPublisher: View {
+    @ObservedObject var tab: MobileTab
+    var body: some View {
+        Color.clear.userActivity(BrowsingActivity.type, element: tab.isPrivate ? nil : BrowsingActivity.shareable(tab.url)) { url, activity in
+            BrowsingActivity.configure(activity, url: url)
+        }
+    }
+}
