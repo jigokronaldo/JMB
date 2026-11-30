@@ -25,11 +25,11 @@ final class AnswerService {
             payload["page_excerpt"] = attachment.excerpt
         }
         if let endpoint = environment["JMB_RELAY_URL"] {
-            payload["screen_jpeg"] = attachment?.jpeg?.base64EncodedString()
-            guard let url = RelayClient.endpoint(endpoint, allowLoopback: true),
+            guard let url = RelayClient.endpoint(endpoint),
                   let token = environment["JMB_RELAY_TOKEN"], !token.isEmpty else {
                 throw BrowserError("중계 서버의 HTTPS 주소와 인증 토큰을 확인해 주세요.")
             }
+            payload["screen_jpeg"] = attachment?.jpeg?.base64EncodedString()
             try await relay.send(url: url, token: token, input: JSONSerialization.data(withJSONObject: payload),
                                  hasImage: attachment?.jpeg != nil, onText: onText)
         } else {
@@ -95,6 +95,29 @@ final class AnswerService {
 
 }
 
+private final class PromptEditor: NSTextView {
+    private let history = UndoManager()
+    override var undoManager: UndoManager? { history }
+}
+
+private final class PromptCell: NSTextFieldCell {
+    private var editor: PromptEditor?
+
+    override func fieldEditor(for controlView: NSView) -> NSTextView? {
+        if let editor { return editor }
+        let editor = PromptEditor(frame: .zero)
+        editor.isFieldEditor = true
+        editor.allowsUndo = true
+        self.editor = editor
+        return editor
+    }
+
+    func clearEditor() {
+        editor?.string = ""
+        editor?.undoManager?.removeAllActions()
+    }
+}
+
 @MainActor
 final class SidePanel: NSView {
     let service = AnswerService()
@@ -105,7 +128,10 @@ final class SidePanel: NSView {
     let send = NSButton(title: "보내기", target: nil, action: nil)
     let sourceLabel = label("",size:11)
     var source: TabSource? {
-        didSet { if source != oldValue { updateSourceLabel() } }
+        didSet {
+            if oldValue?.privateOwner != source?.privateOwner { clearConversation() }
+            if source != oldValue { updateSourceLabel() }
+        }
     }
     var context: (QuestionScope, TabSource?) async throws -> PageAttachment? = { _,_ in nil }
     private var scope: QuestionScope { QuestionScope(rawValue:mode.selectedSegment) ?? .screen }
@@ -122,6 +148,9 @@ final class SidePanel: NSView {
         let header = stack([title,spacer,button("macwindow.on.rectangle","창 분리 또는 다시 붙이기",self,#selector(pop)),button("xmark","사이드카 닫기",self,#selector(closePanel))])
         mode.selectedSegment = 0
         mode.target = self; mode.action = #selector(modeChanged)
+        let cell = PromptCell(textCell: "")
+        cell.isEditable = true; cell.isSelectable = true; cell.isBezeled = true
+        question.cell = cell
         question.font = .systemFont(ofSize: 14); question.controlSize = .large
         question.target = self; question.action = #selector(submit)
         send.bezelStyle = .rounded; send.target = self; send.action = #selector(submit)
@@ -171,6 +200,14 @@ final class SidePanel: NSView {
         generation = UUID(); watchdog?.cancel(); watchdog = nil
         operation?.cancel(); service.cancel(); operation = nil
         send.title = "보내기"; mode.isEnabled = true; question.isEnabled = true
+    }
+    func clearConversation() {
+        cancel()
+        question.abortEditing()
+        (question.cell as? PromptCell)?.clearEditor()
+        question.stringValue = ""
+        result.string = ""
+        modeChanged()
     }
     @objc func submit() {
         if operation != nil { cancel(); status.stringValue = "중지했습니다."; return }

@@ -103,7 +103,6 @@ private struct AddressBar: View {
 
 struct BrowserWindow: View {
     @StateObject private var browser = MobileBrowser()
-    @StateObject private var question = Question()
     @Environment(\.scenePhase) private var phase
     @State private var panes: [Pane] = []
     @State private var editAddress = false
@@ -140,7 +139,7 @@ struct BrowserWindow: View {
                         .keyboardShortcut("t").accessibilityLabel("새 탭 추가").accessibilityIdentifier("addTab")
                 }.padding(.horizontal, 4)
             }
-            .sheet(item: $compactPane, onDismiss: { if compactPane != .gpt && !panes.contains(.gpt) { question.stop() } }) { pane in
+            .sheet(item: $compactPane, onDismiss: { if compactPane != .gpt && !panes.contains(.gpt) { browser.closeQuestion() } }) { pane in
                 panel(pane).presentationDetents([.medium, .large]).presentationDragIndicator(.visible)
             }
             .onChange(of: inline) { _, wide in
@@ -166,18 +165,21 @@ struct BrowserWindow: View {
         editAddress = false
         if !inline { compactPane = pane; return }
         if !both, panes.last != pane {
-            if panes.last == .gpt { question.stop() }
+            if panes.last == .gpt { browser.closeQuestion() }
             panes = [pane]; return
         }
-        if panes.contains(pane) { panes.removeAll { $0 == pane }; if pane == .gpt { question.stop() } }
+        if panes.contains(pane) { panes.removeAll { $0 == pane }; if pane == .gpt { browser.closeQuestion() } }
         else { panes.append(pane) }
     }
     @ViewBuilder private func panel(_ pane: Pane) -> some View {
         let close = {
-            if pane == .gpt { question.stop() }
+            if pane == .gpt { browser.closeQuestion() }
             panes.removeAll { $0 == pane }; compactPane = nil
         }
-        if pane == .gpt { AssistantPane(question: question, browser: browser, tab: browser.active, close: close) }
+        if pane == .gpt {
+            AssistantPane(question: browser.question, browser: browser, tab: browser.active, close: close)
+                .id(browser.active.isPrivate ? browser.selected : nil)
+        }
         else {
             VStack(spacing: 0) {
                 HStack { Text("Instagram DM").font(.headline); Spacer(); Button("닫기", action: close).frame(minHeight: 44) }.padding(.horizontal)

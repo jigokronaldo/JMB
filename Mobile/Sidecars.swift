@@ -78,6 +78,12 @@ final class Question: ObservableObject {
         task?.cancel(); task = nil; client.cancel(); running = false
     }
 
+    func clear() {
+        stop()
+        draft = ""
+        output = ""
+    }
+
     func ask(in browser: MobileBrowser) {
         let prompt = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !prompt.isEmpty, !running else { return }

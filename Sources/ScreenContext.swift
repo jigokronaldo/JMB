@@ -19,6 +19,8 @@ struct TabSource: Equatable {
     let id: UUID
     let revision: Int
     let url: URL?
+    var isPrivate = false
+    var privateOwner: UUID? { isPrivate ? id : nil }
     var label: String { url?.host ?? "JMB 새 탭" }
 }
 
@@ -32,7 +34,7 @@ struct PageAttachment {
 @MainActor
 extension Browser {
     var tabSource: TabSource {
-        TabSource(id:active.id, revision:active.documentRevision, url:active.url)
+        TabSource(id:active.id, revision:active.documentRevision, url:active.url, isPrivate:active.isPrivate)
     }
 
     func attachment(for scope: QuestionScope, source: TabSource?) async throws -> PageAttachment? {

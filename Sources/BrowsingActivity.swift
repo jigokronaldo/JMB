@@ -13,6 +13,21 @@ enum BrowsingActivity {
         return url
     }
 
+    static func sessionPage(_ url: URL?, title: String) -> (url: URL?, title: String) {
+        guard let url, isWeb(url), let host = url.host, !host.isEmpty else { return (nil, "새 탭") }
+        if url.user != nil || url.password != nil {
+            guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return (nil, "새 탭") }
+            parts.user = nil
+            parts.password = nil
+            guard let clean = shareable(parts.url) else { return (nil, "새 탭") }
+            return (clean, host)
+        }
+        // WebKit can use the original URL as the page title.
+        if title.contains("@"), let address = URL(string: title), isWeb(address),
+           address.user != nil || address.password != nil { return (url, host) }
+        return (url, title)
+    }
+
     static func destination(_ text: String, using engine: SearchEngine = .google) -> URL? {
         let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return nil }

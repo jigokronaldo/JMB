@@ -147,18 +147,27 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         }
     }
     private func restore() {
-        let saved = defaults.array(forKey:"tabs") as? [[String:String]] ?? []
-        tabs = saved.map { item in
-            let url = item["url"].flatMap(URL.init(string:)).flatMap { Self.isWeb($0) ? $0 : nil }
-            return Tab(url:url,title:url == nil ? "새 탭" : item["title"] ?? url!.host ?? "웹페이지")
+        let stored = defaults.object(forKey: "tabs")
+        let saved = stored as? [[String:String]]
+        var needsMigration = stored != nil && saved == nil
+        tabs = (saved ?? []).map { item in
+            let url = item["url"].flatMap(URL.init(string:))
+            let page = BrowsingActivity.sessionPage(url, title: item["title"] ?? url?.host ?? "웹페이지")
+            if item["url"] != (page.url?.absoluteString ?? "") || item["title"] != page.title { needsMigration = true }
+            return Tab(url: page.url, title: page.title)
         }
         if tabs.isEmpty { tabs = [Tab()] }
         current = max(0,min(defaults.integer(forKey:"active"),tabs.count-1))
+        if needsMigration { persist() }
     }
     func persist() {
         saveWork?.cancel()
         let regular = tabs.filter { !$0.isPrivate }
-        defaults.set(regular.map { ["url":$0.url?.absoluteString ?? "", "title":$0.title] },forKey:"tabs")
+        let saved = regular.map { tab in
+            let page = BrowsingActivity.sessionPage(tab.url, title: tab.title)
+            return ["url": page.url?.absoluteString ?? "", "title": page.title]
+        }
+        defaults.set(saved, forKey: "tabs")
         defaults.set(regular.firstIndex(where: { $0 === active }) ?? 0,forKey:"active")
     }
     private func scheduleSave() {
@@ -510,12 +519,12 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
 
     func dismissPanel() {
         guard let p = panel else { return }
-        p.cancel()
+        p.clearConversation()
         if let w = panelWindow { w.delegate = nil; w.close(); panelWindow = nil } else { undock(p) }
         panel = nil; updateMinimum()
     }
     func windowWillClose(_ notification: Notification) {
-        if notification.object as? NSWindow === panelWindow { panel?.cancel(); panelWindow = nil; panel = nil; updateMinimum() }
+        if notification.object as? NSWindow === panelWindow { panel?.clearConversation(); panelWindow = nil; panel = nil; updateMinimum() }
         else if notification.object as? NSWindow === window { dismissPanel(); persist() }
     }
 }

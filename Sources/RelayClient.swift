@@ -19,16 +19,18 @@ final class RelayClient {
     private var network: URLSession?
     func cancel() { network?.invalidateAndCancel() }
 
-    static func endpoint(_ value: String, allowLoopback: Bool = false) -> URL? {
-        guard let url = URL(string: value), let host = url.host, !host.isEmpty,
-              url.user == nil, url.password == nil, url.fragment == nil else { return nil }
-        if url.scheme == "https" { return url }
-        let loopbacks = ["127.0.0.1", "localhost", "::1", "[::1]"]
-        return allowLoopback && url.scheme == "http" && loopbacks.contains(host) ? url : nil
+    static func endpoint(_ value: String) -> URL? {
+        guard let url = URL(string: value), url.scheme?.lowercased() == "https",
+              let host = url.host, !host.isEmpty, url.user == nil,
+              url.password == nil, url.fragment == nil else { return nil }
+        return url
     }
 
     func send(url: URL, token: String, input: Data, hasImage: Bool, onText: (String) -> Void) async throws {
-        var request = URLRequest(url: url)
+        guard let endpoint = Self.endpoint(url.absoluteString) else {
+            throw BrowserError("중계 연결에는 인증서가 유효한 HTTPS 주소가 필요합니다.")
+        }
+        var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.timeoutInterval = 75
         request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization")

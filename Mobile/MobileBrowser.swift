@@ -1,10 +1,15 @@
 import SwiftUI
 import WebKit
 
-struct SavedTab: Codable {
+struct SavedTab: Codable, Equatable {
     var id = UUID()
     var url: URL?
     var title = "새 탭"
+
+    var sanitized: SavedTab {
+        let page = BrowsingActivity.sessionPage(url, title: title)
+        return SavedTab(id: id, url: page.url, title: page.title)
+    }
 }
 
 private struct Session: Codable {
@@ -40,7 +45,7 @@ final class MobileTab: NSObject, ObservableObject, Identifiable, WKNavigationDel
         title = restoredURL == nil ? "새 탭" : saved.title
     }
 
-    var saved: SavedTab { SavedTab(id: id, url: url, title: title) }
+    var saved: SavedTab { SavedTab(id: id, url: url, title: title).sanitized }
 
     func activate() {
         guard let url, web == nil else { return }
@@ -193,15 +198,37 @@ final class MobileBrowser: ObservableObject {
     private let defaults: UserDefaults
     private var saveTask: Task<Void, Never>?
     private var recent: [UUID] = []
+    private var questionState: Question?
+    private var privateQuestionOwner: UUID?
+    private var includeScreen = true
     var active: MobileTab { tabs.first { $0.id == selected }! }
+
+    var question: Question {
+        if let questionState { return questionState }
+        let state = Question()
+        state.includeScreen = includeScreen
+        questionState = state
+        return state
+    }
+
+    func closeQuestion() {
+        if privateQuestionOwner != nil { questionState?.clear() }
+        else { questionState?.stop() }
+    }
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let saved = defaults.data(forKey: "mobileSession").flatMap { try? JSONDecoder().decode(Session.self, from: $0) }
         let initial = saved?.tabs.isEmpty == false ? saved!.tabs : [SavedTab()]
         selected = initial.contains { $0.id == saved?.selected } ? saved!.selected : initial[0].id
-        tabs = initial.map { MobileTab($0) }
+        var needsMigration = saved == nil && defaults.object(forKey: "mobileSession") != nil
+        tabs = initial.map { record in
+            let sanitized = record.sanitized
+            if record != sanitized { needsMigration = true }
+            return MobileTab(sanitized)
+        }
         for tab in tabs { wire(tab) }
+        if needsMigration { save() }
         select(active)
     }
 
@@ -212,6 +239,15 @@ final class MobileBrowser: ObservableObject {
     }
 
     func select(_ tab: MobileTab) {
+        let owner = tab.isPrivate ? tab.id : nil
+        if owner != privateQuestionOwner {
+            if let questionState {
+                includeScreen = questionState.includeScreen
+                questionState.clear()
+            }
+            questionState = nil
+            privateQuestionOwner = owner
+        }
         selected = tab.id
         recent.removeAll { $0 == tab.id }
         recent.append(tab.id)
