@@ -1,6 +1,16 @@
 import SwiftUI
 import WebKit
 
+private extension AppearanceMode {
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: return nil
+        case .light: return .light
+        case .dark: return .dark
+        }
+    }
+}
+
 @main
 struct JMBApp: App {
     var body: some Scene { WindowGroup { BrowserWindow() } }
@@ -25,14 +35,22 @@ private struct TabButton: View {
     let selected: Bool
     let select: () -> Void
     let close: () -> Void
+    @Environment(\.colorScheme) private var scheme
     var body: some View {
+        let accent = scheme == .dark ? Color(red: 0.43, green: 0.82, blue: 0.75) : Color(red: 0.06, green: 0.37, blue: 0.32)
+        let outline = RoundedRectangle(cornerRadius: 9)
         HStack(spacing: 0) {
-            Button(action: select) { Text((tab.isPrivate ? "비공개 · " : "") + tab.title).lineLimit(1).frame(minWidth: 48, maxWidth: 125, minHeight: 44).padding(.leading, 8) }
+            Button(action: select) {
+                Text((tab.isPrivate ? "비공개 · " : "") + tab.title)
+                    .font(.body.weight(selected ? .semibold : .regular)).lineLimit(1)
+                    .frame(minWidth: 48, maxWidth: 125, minHeight: 48).padding(.leading, 8).contentShape(Rectangle())
+            }
                 .accessibilityAddTraits(selected ? .isSelected : [])
-            Button(action: close) { Image(systemName: "xmark").font(.caption.weight(.semibold)).frame(width: 44, height: 44) }
+            Button(action: close) { Image(systemName: "xmark").font(.footnote.weight(.semibold)).frame(width: 44, height: 48).contentShape(Rectangle()) }
                 .accessibilityLabel(tab.title + " 탭 닫기")
-        }.foregroundStyle(selected ? Color.accentColor : Color.secondary)
-            .background(selected ? Color.accentColor.opacity(0.10) : .clear, in: RoundedRectangle(cornerRadius: 10))
+        }.foregroundStyle(.primary)
+            .background(selected ? accent.opacity(0.22) : Color.primary.opacity(0.08), in: outline)
+            .overlay { outline.strokeBorder(selected ? accent : Color.primary.opacity(0.26), lineWidth: selected ? 1.5 : 1).allowsHitTesting(false) }
     }
 }
 
@@ -64,6 +82,7 @@ private struct AddressBar: View {
     @ObservedObject var tab: MobileTab
     @AppStorage("searchEngine") private var engine = SearchEngine.google.rawValue
     @Binding var edit: Bool
+    @Binding var appearance: AppearanceMode
     @FocusState private var focused: Bool
     @State private var text = ""
     @State private var providerMessage = ""
@@ -91,6 +110,11 @@ private struct AddressBar: View {
                     Task { providerMessage = await Passkeys.configureProvider() }
                 }
                 Picker("검색 엔진", selection: $engine) { ForEach(SearchEngine.allCases, id: \.rawValue) { Text($0.rawValue).tag($0.rawValue) } }
+                Menu("화면 모드") {
+                    Picker("화면 모드", selection: $appearance) {
+                        ForEach(AppearanceMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }.pickerStyle(.inline)
+                }
             } label: { Image(systemName: "ellipsis.circle").frame(width: 44, height: 44) }.accessibilityLabel("브라우저 메뉴")
             Button { toggle(.gpt) } label: { Text("GPT").font(.subheadline.bold()).frame(minWidth: 44, minHeight: 44) }
                 .accessibilityLabel("GPT 사이드카")
@@ -107,6 +131,7 @@ private struct AddressBar: View {
 
 struct BrowserWindow: View {
     @StateObject private var browser = MobileBrowser()
+    @AppStorage(AppearanceMode.defaultsKey) private var appearance: AppearanceMode = .system
     @Environment(\.scenePhase) private var phase
     @State private var panes: [Pane] = []
     @State private var editAddress = false
@@ -118,7 +143,7 @@ struct BrowserWindow: View {
             let both = geometry.size.width >= 980
             let visible = both ? panes : Array(panes.suffix(1))
             VStack(spacing: 0) {
-                AddressBar(tab: browser.active, edit: $editAddress, newPrivate: { browser.add(isPrivate: true); editAddress = true }) { pane in toggle(pane, inline: inline, both: both) }.id(browser.selected)
+                AddressBar(tab: browser.active, edit: $editAddress, appearance: $appearance, newPrivate: { browser.add(isPrivate: true); editAddress = true }) { pane in toggle(pane, inline: inline, both: both) }.id(browser.selected)
                 Divider()
                 HStack(spacing: 0) {
                     if inline, let chat = visible.first(where: { $0.chatService != nil }) {
@@ -165,6 +190,7 @@ struct BrowserWindow: View {
             }
         }
         .tint(Color(uiColor: .systemTeal))
+        .preferredColorScheme(appearance.colorScheme)
         .onOpenURL { if BrowsingActivity.isWeb($0) { browser.resume($0) } }
         .onContinueUserActivity(BrowsingActivity.type) { if let url = BrowsingActivity.receivedURL($0) { browser.resume(url) } }
         .background { ActivityPublisher(tab: browser.active) }

@@ -5,6 +5,8 @@ final class Application: NSObject, NSApplicationDelegate {
     var browser: Browser?
     var pendingURLs = [URL]()
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let appearance = UserDefaults.standard.string(forKey: AppearanceMode.defaultsKey).flatMap(AppearanceMode.init(rawValue:)) ?? .system
+        NSApp.appearance = appearance.appKitAppearance
         let b = Browser(); browser = b
         let menu = NSMenu()
         func submenu(_ title: String) -> NSMenu {
@@ -26,6 +28,13 @@ final class Application: NSObject, NSApplicationDelegate {
         command(tab,"이전 탭",#selector(Browser.previousTab),"\t",b,[.control,.shift])
         let edit = submenu("편집")
         for (title,action,key) in [("실행 취소","undo:","z"),("오려두기","cut:","x"),("복사","copy:","c"),("붙여넣기","paste:","v"),("모두 선택","selectAll:","a")] { command(edit,title,NSSelectorFromString(action),key,nil) }
+        let display = submenu("화면")
+        for mode in AppearanceMode.allCases {
+            let item = display.addItem(withTitle:mode.title, action:#selector(chooseAppearance(_:)), keyEquivalent:"")
+            item.target = self
+            item.representedObject = mode.rawValue
+            item.state = mode == appearance ? .on : .off
+        }
         let nav = submenu("이동")
         command(nav,"주소 입력",#selector(Browser.focusAddress),"l",b)
         command(nav,"뒤로",#selector(Browser.goBack),"[",b)
@@ -52,6 +61,13 @@ final class Application: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--show-gpt") { b.togglePanel() }
         if !pendingURLs.isEmpty { openURLs(pendingURLs); pendingURLs.removeAll() }
     }
+    @objc func chooseAppearance(_ item: NSMenuItem) {
+        guard let raw = item.representedObject as? String, let mode = AppearanceMode(rawValue: raw) else { return }
+        UserDefaults.standard.set(raw, forKey: AppearanceMode.defaultsKey)
+        NSApp.appearance = mode.appKitAppearance
+        item.menu?.items.forEach { $0.state = $0 === item ? .on : .off }
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         if browser == nil { pendingURLs.append(contentsOf:urls) } else { openURLs(urls) }
     }

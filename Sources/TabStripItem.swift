@@ -2,10 +2,12 @@ import AppKit
 
 @MainActor
 final class TabStripItem: NSView {
+    static let stripHeight: CGFloat = 34
     let tabID: UUID
     let titleButton: NSButton
     let closeButton: NSButton
     private var selected = false
+    private var displayedTitle: String?
 
     init(tab: Tab, target: Browser) {
         tabID = tab.id
@@ -24,10 +26,10 @@ final class TabStripItem: NSView {
         titleButton.alignment = .left
         titleButton.cell?.lineBreakMode = .byTruncatingTail
         closeButton.controlSize = .small
-        closeButton.image = closeButton.image?.withSymbolConfiguration(.init(pointSize:10,weight:.semibold))
-        closeButton.contentTintColor = .secondaryLabelColor
+        closeButton.image = closeButton.image?.withSymbolConfiguration(.init(pointSize:11,weight:.semibold))
+        closeButton.contentTintColor = .labelColor
         NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant:26),
+            heightAnchor.constraint(equalToConstant:Self.stripHeight - 4),
             widthAnchor.constraint(greaterThanOrEqualToConstant:80),
             widthAnchor.constraint(lessThanOrEqualToConstant:192),
             titleButton.leadingAnchor.constraint(equalTo:leadingAnchor,constant:8),
@@ -45,11 +47,15 @@ final class TabStripItem: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     func update(title: String, selected: Bool) {
+        // AppKit toggles the title button before dispatching its selection action.
+        let state: NSControl.StateValue = selected ? .on : .off
+        if titleButton.state != state { titleButton.state = state }
+        guard displayedTitle != title || self.selected != selected else { return }
+        displayedTitle = title
         self.selected = selected
         titleButton.title = title
         titleButton.toolTip = title
-        titleButton.font = .systemFont(ofSize:12,weight:selected ? .semibold : .regular)
-        titleButton.state = selected ? .on : .off
+        titleButton.font = .systemFont(ofSize:13,weight:selected ? .semibold : .regular)
         titleButton.setAccessibilityLabel(title)
         closeButton.toolTip = title + " 탭 닫기"
         closeButton.setAccessibilityLabel(title + " 탭 닫기")
@@ -57,8 +63,17 @@ final class TabStripItem: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let shape = NSBezierPath(roundedRect:bounds.insetBy(dx:0.5,dy:1),xRadius:6,yRadius:6)
-        (selected ? NSColor.controlAccentColor.withAlphaComponent(0.19) : NSColor.labelColor.withAlphaComponent(0.055)).setFill()
+        let shape = NSBezierPath(roundedRect:bounds.insetBy(dx:1,dy:0.75),xRadius:7,yRadius:7)
+        let ink = selected ? Theme.accent : NSColor.labelColor
+        ink.withAlphaComponent(selected ? 0.22 : 0.08).setFill()
         shape.fill()
+        ink.withAlphaComponent(selected ? 1 : 0.26).setStroke()
+        shape.lineWidth = selected ? 1.5 : 1
+        shape.stroke()
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 }

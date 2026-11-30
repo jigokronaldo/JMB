@@ -118,7 +118,7 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         tabsScroll.documentView = tabBar
         let bar = stack([tabsScroll,add],spacing:4)
         bar.edgeInsets = .init(top:0,left:8,bottom:0,right:8)
-        bar.heightAnchor.constraint(equalToConstant:30).isActive = true
+        bar.heightAnchor.constraint(equalToConstant:TabStripItem.stripHeight).isActive = true
         notice.font = .systemFont(ofSize:12); notice.textColor = .labelColor
         notice.setContentCompressionResistancePriority(.defaultLow,for:.horizontal)
         retry = NSButton(title:"다시 시도",target:self,action:#selector(refresh))
@@ -326,7 +326,7 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         for (index,item) in items.enumerated() {
             item.update(title: (tabs[index].isPrivate ? "비공개 · " : "") + tabs[index].title, selected:index == current)
         }
-        tabBar.setFrameSize(NSSize(width:ceil(tabBar.fittingSize.width),height:30))
+        tabBar.setFrameSize(NSSize(width:ceil(tabBar.fittingSize.width),height:TabStripItem.stripHeight))
         tabBar.layoutSubtreeIfNeeded()
         if revealActive { items[current].scrollToVisible(items[current].bounds) }
     }

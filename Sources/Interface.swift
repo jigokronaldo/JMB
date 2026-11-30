@@ -5,6 +5,16 @@ enum Theme {
     static let paper = NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0.115, alpha: 1) : NSColor(srgbRed: 0.974, green: 0.972, blue: 0.950, alpha: 1) }
 }
 
+extension AppearanceMode {
+    var appKitAppearance: NSAppearance? {
+        switch self {
+        case .system: return nil
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        }
+    }
+}
+
 final class Surface: NSView {
     var color: NSColor = Theme.paper
     override func draw(_ dirtyRect: NSRect) { color.setFill(); bounds.fill() }
