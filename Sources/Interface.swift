@@ -3,6 +3,11 @@ import AppKit
 enum Theme {
     static let accent = NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(srgbRed: 0.43, green: 0.82, blue: 0.75, alpha: 1) : NSColor(srgbRed: 0.06, green: 0.37, blue: 0.32, alpha: 1) }
     static let paper = NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0.115, alpha: 1) : NSColor(srgbRed: 0.974, green: 0.972, blue: 0.950, alpha: 1) }
+    static let input = NSColor(name: nil) { appearance in
+        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            ? NSColor(srgbRed: 0.16, green: 0.18, blue: 0.18, alpha: 1)
+            : NSColor(srgbRed: 0.99, green: 0.99, blue: 0.98, alpha: 1)
+    }
 }
 
 extension AppearanceMode {
@@ -51,8 +56,59 @@ func line(vertical: Bool = false) -> NSBox {
     (vertical ? b.widthAnchor : b.heightAnchor).constraint(equalToConstant: 1).isActive = true
     return b
 }
+private final class AddressSearchCell: NSSearchFieldCell {
+    override func searchTextRect(forBounds bounds: NSRect) -> NSRect {
+        let rect = super.searchTextRect(forBounds: bounds.insetBy(dx: 4, dy: 0))
+        let font = self.font ?? .systemFont(ofSize: NSFont.systemFontSize)
+        let height = min(rect.height, ceil(font.ascender - font.descender + font.leading))
+        return NSRect(x: rect.minX, y: floor(rect.midY - height / 2), width: rect.width, height: height)
+    }
+
+    override func searchButtonRect(forBounds bounds: NSRect) -> NSRect {
+        super.searchButtonRect(forBounds: bounds.insetBy(dx: 4, dy: 0))
+    }
+
+    override func cancelButtonRect(forBounds bounds: NSRect) -> NSRect {
+        super.cancelButtonRect(forBounds: bounds.insetBy(dx: 4, dy: 0))
+    }
+}
+
+private final class AddressSearchField: NSSearchField {
+    override func draw(_ dirtyRect: NSRect) {
+        let rect = bounds.insetBy(dx: 1, dy: 1)
+        let radius = rect.height / 2
+        let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
+        let focused = currentEditor() != nil
+        Theme.input.setFill()
+        path.fill()
+        (focused ? Theme.accent : NSColor.labelColor.withAlphaComponent(0.27)).setStroke()
+        path.lineWidth = focused ? 1.5 : 1
+        path.stroke()
+        super.draw(dirtyRect)
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        needsDisplay = true
+        return accepted
+    }
+
+    override func textDidEndEditing(_ notification: Notification) {
+        super.textDidEndEditing(notification)
+        needsDisplay = true
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}
+
 func searchField(_ help: String) -> NSSearchField {
-    let f = NSSearchField()
+    let f = AddressSearchField()
+    f.cell = AddressSearchCell(textCell: "")
+    f.isEditable = true
+    f.isSelectable = true
     f.placeholderString = help
     f.setAccessibilityLabel(help)
     f.controlSize = .large
@@ -60,6 +116,9 @@ func searchField(_ help: String) -> NSSearchField {
     f.sendsSearchStringImmediately = false
     f.sendsWholeSearchString = true
     f.maximumRecents = 0
+    f.isBezeled = false
+    f.isBordered = false
+    f.drawsBackground = false
     f.focusRingType = .none
     return f
 }

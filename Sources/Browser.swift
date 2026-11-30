@@ -100,6 +100,7 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         reload = button("arrow.clockwise","새로고침 (⌘R)",self,#selector(refresh))
         address.target = self; address.action = #selector(enterAddress(_:))
         address.controlSize = .regular; address.font = .systemFont(ofSize:13)
+        address.heightAnchor.constraint(equalToConstant: 28).isActive = true
         let ai = NSButton(title:"GPT",image:NSImage(systemSymbolName:"sidebar.right",accessibilityDescription:nil)!,target:self,action:#selector(togglePanel))
         ai.imagePosition = .imageLeading; ai.bezelStyle = .rounded; ai.toolTip = "GPT 사이드카 (⌥⌘S)"; ai.setAccessibilityLabel("GPT 사이드카")
         let dm = NSButton(title:"DM",image:NSImage(systemSymbolName:"bubble.left",accessibilityDescription:nil)!,target:self,action:#selector(toggleDirect))

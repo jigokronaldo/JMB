@@ -2,7 +2,7 @@ import AppKit
 
 @MainActor
 final class TabStripItem: NSView {
-    static let stripHeight: CGFloat = 34
+    static let stripHeight: CGFloat = 38
     let tabID: UUID
     let titleButton: NSButton
     let closeButton: NSButton
@@ -63,7 +63,7 @@ final class TabStripItem: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let shape = NSBezierPath(roundedRect:bounds.insetBy(dx:1,dy:0.75),xRadius:7,yRadius:7)
+        let shape = NSBezierPath(roundedRect:bounds.insetBy(dx:1,dy:0.75),xRadius:13,yRadius:13)
         let ink = selected ? Theme.accent : NSColor.labelColor
         ink.withAlphaComponent(selected ? 0.22 : 0.08).setFill()
         shape.fill()

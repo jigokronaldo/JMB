@@ -30,6 +30,20 @@ private struct Surface: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
 
+private struct SearchSurface: ViewModifier {
+    @Environment(\.colorScheme) private var scheme
+    let focused: Bool
+
+    func body(content: Content) -> some View {
+        let fill = scheme == .dark ? Color(red: 0.16, green: 0.18, blue: 0.18) : Color(red: 0.97, green: 0.98, blue: 0.97)
+        let border = focused ? Color(uiColor: .systemTeal) : Color.primary.opacity(0.27)
+        content
+            .padding(.horizontal, 12)
+            .background(fill, in: Capsule())
+            .overlay { Capsule().strokeBorder(border, lineWidth: focused ? 1.5 : 1).allowsHitTesting(false) }
+    }
+}
+
 private struct TabButton: View {
     @ObservedObject var tab: MobileTab
     let selected: Bool
@@ -38,15 +52,15 @@ private struct TabButton: View {
     @Environment(\.colorScheme) private var scheme
     var body: some View {
         let accent = scheme == .dark ? Color(red: 0.43, green: 0.82, blue: 0.75) : Color(red: 0.06, green: 0.37, blue: 0.32)
-        let outline = RoundedRectangle(cornerRadius: 9)
+        let outline = RoundedRectangle(cornerRadius: 15, style: .continuous)
         HStack(spacing: 0) {
             Button(action: select) {
                 Text((tab.isPrivate ? "비공개 · " : "") + tab.title)
                     .font(.body.weight(selected ? .semibold : .regular)).lineLimit(1)
-                    .frame(minWidth: 48, maxWidth: 125, minHeight: 48).padding(.leading, 8).contentShape(Rectangle())
+                    .frame(minWidth: 48, maxWidth: 125, minHeight: 52).padding(.leading, 8).contentShape(Rectangle())
             }
                 .accessibilityAddTraits(selected ? .isSelected : [])
-            Button(action: close) { Image(systemName: "xmark").font(.footnote.weight(.semibold)).frame(width: 44, height: 48).contentShape(Rectangle()) }
+            Button(action: close) { Image(systemName: "xmark").font(.footnote.weight(.semibold)).frame(width: 44, height: 52).contentShape(Rectangle()) }
                 .accessibilityLabel(tab.title + " 탭 닫기")
         }.foregroundStyle(.primary)
             .background(selected ? accent.opacity(0.22) : Color.primary.opacity(0.08), in: outline)
@@ -64,7 +78,12 @@ private struct Page: View {
                 VStack(spacing: 12) {
                     Image("Wave").resizable().frame(width: 62, height: 62).accessibilityHidden(true)
                     Text("JMB").font(.largeTitle.bold())
-                    Button("주소 또는 검색어 입력", action: focus).buttonStyle(.bordered)
+                    Button(action: focus) {
+                        Label("주소 또는 검색어 입력", systemImage: "magnifyingglass")
+                            .font(.body).foregroundStyle(.secondary)
+                            .padding(.horizontal, 12).frame(minHeight: 44)
+                            .modifier(SearchSurface(focused: false))
+                    }.buttonStyle(.plain)
                 }
             }
             if let error = tab.error {
@@ -94,7 +113,13 @@ private struct AddressBar: View {
                 .disabled(!tab.back).accessibilityLabel("뒤로")
             TextField("주소 또는 검색어", text: $text)
                 .keyboardType(.webSearch).textInputAutocapitalization(.never).autocorrectionDisabled()
-                .submitLabel(.go).focused($focused).textFieldStyle(.roundedBorder)
+                .submitLabel(.go).focused($focused).textFieldStyle(.plain)
+                .padding(.leading, 22).frame(minHeight: 34)
+                .overlay(alignment: .leading) {
+                    Image(systemName: "magnifyingglass").font(.subheadline).foregroundStyle(.secondary)
+                        .accessibilityHidden(true).allowsHitTesting(false)
+                }
+                .modifier(SearchSurface(focused: focused))
                 .onSubmit {
                     if let url = BrowsingActivity.destination(text, using: SearchEngine(rawValue: engine) ?? .google) { tab.visit(url) }
                     focused = false
