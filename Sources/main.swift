@@ -40,6 +40,7 @@ final class Application: NSObject, NSApplicationDelegate {
         }
         let side = submenu("사이드카")
         command(side,"Instagram DM 열기 또는 닫기",#selector(Browser.toggleDirect),"i",b,[.command,.option])
+        command(side,"Discord 열기 또는 닫기",#selector(Browser.toggleDiscord),"d",b,[.command,.option])
         command(side,"GPT 사이드카 열기 또는 닫기",#selector(Browser.togglePanel),"s",b,[.option,.command])
         command(side,"창 분리 또는 다시 붙이기",#selector(Browser.toggleDetach),"s",b,[.shift,.command])
         let windows = submenu("윈도우")

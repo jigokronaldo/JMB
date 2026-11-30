@@ -140,39 +140,41 @@ struct AssistantPane: View {
     }
 }
 
-struct DirectWeb: UIViewRepresentable {
-    var open: (URL) -> Void
-    func makeCoordinator() -> Delegate { Delegate(open: open) }
+
+private struct ChatWeb: UIViewRepresentable {
+    let chat: ChatSidecar
+    let open: (URL) -> Void
+    func makeCoordinator() -> ChatSidecar { chat }
     func makeUIView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        WebPrivacy.configure(config)
-        config.websiteDataStore = WKWebsiteDataStore(forIdentifier: UUID(uuidString: "7F797157-CC8C-49FB-B92B-B83F3AE394BE")!)
-        CacheCare.use(config.websiteDataStore, profile: "instagram")
-        let view = WKWebView(frame: .zero, configuration: config)
-        view.navigationDelegate = context.coordinator; view.uiDelegate = context.coordinator
-        view.allowsBackForwardNavigationGestures = true
-        view.load(URLRequest(url: URL(string: "https://www.instagram.com/direct/inbox/")!))
-        return view
+        chat.openLink = open
+        return chat.makeView()
     }
-    func updateUIView(_ view: WKWebView, context: Context) {}
-    static func dismantleUIView(_ view: WKWebView, coordinator: Delegate) {
-        view.navigationDelegate = nil; view.uiDelegate = nil; view.stopLoading()
+    func updateUIView(_ view: WKWebView, context: Context) { chat.openLink = open }
+    static func dismantleUIView(_ view: WKWebView, coordinator: ChatSidecar) { coordinator.stop() }
+}
+
+struct ChatPane: View {
+    @StateObject private var chat: ChatSidecar
+    let open: (URL) -> Void
+    let close: () -> Void
+
+    init(service: ChatService, privateOwner: UUID?, open: @escaping (URL) -> Void, close: @escaping () -> Void) {
+        _chat = StateObject(wrappedValue: ChatSidecar(service, privateOwner: privateOwner))
+        self.open = open
+        self.close = close
     }
-    @MainActor final class Delegate: NSObject, WKNavigationDelegate, WKUIDelegate {
-        let open: (URL) -> Void
-        init(open: @escaping (URL) -> Void) { self.open = open }
-        func allowed(_ url: URL) -> Bool {
-            guard url.scheme == "https", let host = url.host?.lowercased() else { return false }
-            return ["instagram.com","facebook.com","meta.com"].contains { host == $0 || host.hasSuffix("." + $0) }
-        }
-        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            guard action.targetFrame?.isMainFrame != false, let url = action.request.url, !allowed(url) else { TrackerRules.allowLoad(webView, decision: decisionHandler); return }
-            decisionHandler(.cancel)
-            if action.navigationType == .linkActivated && BrowsingActivity.isWeb(url) { open(url) }
-        }
-        func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
-            if let url = action.request.url, allowed(url) { webView.load(action.request) }
-            return nil
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(chat.service.title).font(.headline)
+                Spacer()
+                Button(action: chat.reload) { Image(systemName: "arrow.clockwise").frame(minWidth: 44, minHeight: 44) }
+                    .accessibilityLabel(chat.service.title + " 새로고침")
+                Button("닫기", action: close).frame(minHeight: 44).accessibilityLabel(chat.service.title + " 닫기")
+            }.padding(.horizontal)
+            if let error = chat.error { Text(error).font(.caption).padding(.horizontal) }
+            ChatWeb(chat: chat, open: open)
         }
     }
 }

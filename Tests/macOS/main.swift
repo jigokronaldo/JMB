@@ -71,3 +71,53 @@ MainActor.assumeIsolated {
     browser.dismissPanel()
     print("PASS pending private request cancelled and late completion ignored")
 }
+
+MainActor.assumeIsolated {
+    let discord = ChatService.discord
+    precondition(discord.route(discord.inbox, mainTarget: true, clickedInMainFrame: false) == .inside)
+    let outside = URL(string: "https://example.org/article")!
+    precondition(discord.route(outside, mainTarget: true, clickedInMainFrame: true) == .newTab)
+    precondition(discord.route(outside, mainTarget: true, clickedInMainFrame: false) == .cancel)
+    precondition(discord.route(URL(string: "about:blank")!, mainTarget: false, clickedInMainFrame: false) == .inside)
+    for value in ["http://discord.com", "https://discord.com.example.org", "https://name@discord.com", "https://discord.com:444", "file:///example"] {
+        let url = URL(string: value)!
+        precondition(!discord.contains(url))
+        precondition(discord.route(url, mainTarget: true, clickedInMainFrame: false) == .cancel)
+    }
+    let name = "local.jmb.chat-test." + UUID().uuidString
+    let prefs = UserDefaults(suiteName: name)!
+    defer { prefs.removePersistentDomain(forName: name) }
+    let browser = Browser(defaults: prefs)
+    precondition(browser.direct == nil)
+    weak var released: WKWebView?
+    autoreleasepool {
+        browser.toggleDiscord()
+        let panel = browser.direct!
+        released = panel.web
+        let config = panel.web.configuration
+        precondition(config.websiteDataStore !== WKWebsiteDataStore.default())
+        precondition(config.defaultWebpagePreferences.isLockdownModeEnabled && config.userContentController.userScripts.isEmpty)
+        if #available(macOS 14, *) { precondition(config.websiteDataStore.identifier == discord.storeID) }
+        browser.togglePanel()
+        browser.toggleDirect()
+        precondition(browser.direct?.chat.service == .instagram && browser.panel != nil)
+        precondition(panel.web.navigationDelegate == nil && panel.web.uiDelegate == nil)
+        precondition(discord.storeID != ChatService.instagram.storeID)
+        browser.toggleDiscord()
+        precondition(browser.direct?.chat.service == .discord)
+        browser.addPrivateTab()
+        precondition(browser.direct == nil)
+        browser.toggleDiscord()
+        precondition(browser.direct?.chat.privateOwner == browser.active.id)
+        precondition(browser.direct?.web.configuration.websiteDataStore.isPersistent == false)
+        browser.direct?.chat.openLink?(outside)
+        precondition(browser.active.isPrivate && browser.direct == nil && browser.active.url == outside)
+        browser.persist()
+        precondition(!String(describing: prefs.array(forKey: "tabs")).contains("article"))
+        browser.dismissPanel()
+    }
+    let deadline = Date().addingTimeInterval(5)
+    while released != nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
+    precondition(released == nil)
+    print("PASS Discord navigation policy, profile isolation, private link handling, GPT coexistence and web view release")
+}

@@ -104,8 +104,9 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         ai.imagePosition = .imageLeading; ai.bezelStyle = .rounded; ai.toolTip = "GPT 사이드카 (⌥⌘S)"; ai.setAccessibilityLabel("GPT 사이드카")
         let dm = NSButton(title:"DM",image:NSImage(systemSymbolName:"bubble.left",accessibilityDescription:nil)!,target:self,action:#selector(toggleDirect))
         dm.imagePosition = .imageLeading; dm.bezelStyle = .rounded; dm.toolTip = "Instagram DM (⌥⌘I)"; dm.setAccessibilityLabel("Instagram DM")
+        let discord = button("bubble.left.and.bubble.right", "Discord 사이드카 (⌥⌘D)", self, #selector(toggleDiscord))
         vpn.onIssue = { [weak self] message in self?.vpnIssue(message) }
-        let nav = stack([dm,back,forward,reload,address,vpn.button,ai],spacing:5)
+        let nav = stack([dm,discord,back,forward,reload,address,vpn.button,ai],spacing:5)
         nav.edgeInsets = .init(top:1,left:10,bottom:1,right:10)
         nav.heightAnchor.constraint(equalToConstant: 34).isActive = true
         address.setContentHuggingPriority(.defaultLow,for:.horizontal)
@@ -243,6 +244,7 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
     }
     private func syncUI() {
         let t = active
+        if let direct, direct.chat.privateOwner != (t.isPrivate ? t.id : nil) { dismissChat() }
         let handoffURL = t.isPrivate ? nil : BrowsingActivity.shareable(t.view?.url)
         if window.userActivity?.webpageURL != handoffURL {
             window.userActivity?.invalidate()
@@ -455,19 +457,32 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         guard let s, !s.isEmpty else { throw BrowserError(kind == 1 ? "페이지에서 설명할 문장을 먼저 선택해 주세요." : "이 페이지에서 읽을 수 있는 본문을 찾지 못했습니다.") }
         return s
     }
-    @objc func toggleDirect() {
+    @objc func toggleDirect() { toggleChat(.instagram) }
+    @objc func toggleDiscord() { toggleChat(.discord) }
+
+    func dismissChat() {
         if let d = direct {
-            d.stop(); row.removeArrangedSubview(d); d.removeFromSuperview()
+            d.chat.stop(); row.removeArrangedSubview(d); d.removeFromSuperview()
             if let directLine { row.removeArrangedSubview(directLine); directLine.removeFromSuperview() }
             direct = nil; directLine = nil
-        } else {
-            let d = DirectPanel(frame:.zero); direct = d
-            d.dismiss = { [weak self] in self?.toggleDirect() }
-            d.openLink = { [weak self] url in self?.addTab(); self?.navigate(url) }
-            let sep = line(vertical:true); directLine = sep
-            row.insertArrangedSubview(d,at:0); row.insertArrangedSubview(sep,at:1)
-            NSLayoutConstraint.activate([d.widthAnchor.constraint(equalToConstant:350),d.heightAnchor.constraint(equalTo:row.heightAnchor),sep.heightAnchor.constraint(equalTo:row.heightAnchor)])
+            updateMinimum()
         }
+    }
+    private func toggleChat(_ service: ChatService) {
+        let wasOpen = direct?.chat.service == service
+        dismissChat()
+        guard !wasOpen else { return }
+        let owner = active.isPrivate ? active.id : nil
+        let d = DirectPanel(service: service, privateOwner: owner); direct = d
+        d.dismiss = { [weak self] in self?.dismissChat() }
+        d.chat.openLink = { [weak self] url in
+            guard let self else { return }
+            if owner != nil { self.addPrivateTab() } else { self.addTab() }
+            self.navigate(url)
+        }
+        let sep = line(vertical:true); directLine = sep
+        row.insertArrangedSubview(d,at:0); row.insertArrangedSubview(sep,at:1)
+        NSLayoutConstraint.activate([d.widthAnchor.constraint(equalToConstant:350),d.heightAnchor.constraint(equalTo:row.heightAnchor),sep.heightAnchor.constraint(equalTo:row.heightAnchor)])
         updateMinimum()
     }
     private func updateMinimum() {
@@ -525,6 +540,6 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
     }
     func windowWillClose(_ notification: Notification) {
         if notification.object as? NSWindow === panelWindow { panel?.clearConversation(); panelWindow = nil; panel = nil; updateMinimum() }
-        else if notification.object as? NSWindow === window { dismissPanel(); persist() }
+        else if notification.object as? NSWindow === window { dismissChat(); dismissPanel(); persist() }
     }
 }

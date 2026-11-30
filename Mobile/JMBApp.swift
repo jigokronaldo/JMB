@@ -7,8 +7,11 @@ struct JMBApp: App {
 }
 
 private enum Pane: String, Identifiable {
-    case direct, gpt
+    case direct, discord, gpt
     var id: Self { self }
+    var chatService: ChatService? {
+        switch self { case .direct: return .instagram; case .discord: return .discord; case .gpt: return nil }
+    }
 }
 
 private struct Surface: UIViewRepresentable {
@@ -83,6 +86,7 @@ private struct AddressBar: View {
                 Button("새로고침", systemImage: "arrow.clockwise") { tab.reload() }.disabled(tab.url == nil)
                 if let url = BrowsingActivity.shareable(tab.url) { ShareLink(item: url) { Label("공유", systemImage: "square.and.arrow.up") } }
                 Button("Instagram DM", systemImage: "bubble.left") { toggle(.direct) }
+                Button("Discord", systemImage: "bubble.left.and.bubble.right") { toggle(.discord) }
                 Button("패스키 제공자 설정", systemImage: "key") {
                     Task { providerMessage = await Passkeys.configureProvider() }
                 }
@@ -117,7 +121,9 @@ struct BrowserWindow: View {
                 AddressBar(tab: browser.active, edit: $editAddress, newPrivate: { browser.add(isPrivate: true); editAddress = true }) { pane in toggle(pane, inline: inline, both: both) }.id(browser.selected)
                 Divider()
                 HStack(spacing: 0) {
-                    if inline && visible.contains(.direct) { panel(.direct).frame(width: 265); Divider() }
+                    if inline, let chat = visible.first(where: { $0.chatService != nil }) {
+                        panel(chat).frame(width: chat == .discord ? 330 : 265); Divider()
+                    }
                     Page(tab: browser.active) { editAddress = true }
                     if inline && visible.contains(.gpt) { Divider(); panel(.gpt).frame(width: 290) }
                 }
@@ -146,6 +152,10 @@ struct BrowserWindow: View {
                 if wide, let pane = compactPane { panes = [pane]; compactPane = nil }
                 else if !wide { compactPane = panes.last; panes = [] }
             }
+            .onChange(of: browser.active.isPrivate ? browser.selected : nil) { _, _ in
+                panes.removeAll { $0.chatService != nil }
+                if compactPane?.chatService != nil { compactPane = nil }
+            }
             .background {
                 HStack {
                     Button("주소", action: { editAddress = true }).keyboardShortcut("l")
@@ -169,7 +179,10 @@ struct BrowserWindow: View {
             panes = [pane]; return
         }
         if panes.contains(pane) { panes.removeAll { $0 == pane }; if pane == .gpt { browser.closeQuestion() } }
-        else { panes.append(pane) }
+        else {
+            if pane.chatService != nil { panes.removeAll { $0.chatService != nil } }
+            panes.append(pane)
+        }
     }
     @ViewBuilder private func panel(_ pane: Pane) -> some View {
         let close = {
@@ -180,11 +193,14 @@ struct BrowserWindow: View {
             AssistantPane(question: browser.question, browser: browser, tab: browser.active, close: close)
                 .id(browser.active.isPrivate ? browser.selected : nil)
         }
-        else {
-            VStack(spacing: 0) {
-                HStack { Text("Instagram DM").font(.headline); Spacer(); Button("닫기", action: close).frame(minHeight: 44) }.padding(.horizontal)
-                DirectWeb { url in close(); browser.add(url) }
-            }
+        else if let service = pane.chatService {
+            let owner = browser.active.isPrivate ? browser.selected : nil
+            ChatPane(service: service, privateOwner: owner, open: { url in
+                close()
+                browser.add(url, isPrivate: owner != nil)
+            }, close: close)
+            .id(pane)
+            .id(owner)
         }
     }
 }
