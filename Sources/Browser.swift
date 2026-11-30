@@ -1,17 +1,11 @@
 import AppKit
 import WebKit
 
-private let inputTracker = """
-if (!window.__jmbTracksEdits) {
-    window.__jmbTracksEdits = true;
-    addEventListener('input', event => {
-        if (event.isTrusted) webkit.messageHandlers.edited.postMessage(true);
-    }, {capture:true, passive:true});
-}
-"""
 final class Tab: NSObject, WKScriptMessageHandler {
     let id = UUID()
     let isPrivate: Bool
+    var isSettings = false
+    weak var settingsOrigin: Tab?
     lazy var store: WKWebsiteDataStore = isPrivate ? .nonPersistent() : .default()
     var url: URL?
     var title: String = "새 탭"
@@ -25,7 +19,9 @@ final class Tab: NSObject, WKScriptMessageHandler {
     var error: String?
     var failedURL: URL?
     init(url: URL? = nil, title: String = "새 탭", isPrivate: Bool = false) { self.url = url; self.title = title; self.isPrivate = isPrivate }
-    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) { dirty = true }
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.webView === view { dirty = true }
+    }
     func releaseView() {
         observers.removeAll()
         provisionalNavigation = nil
@@ -36,7 +32,7 @@ final class Tab: NSObject, WKScriptMessageHandler {
 }
 
 @MainActor
-final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
+final class Browser: NSObject, NSWindowDelegate, NSMenuItemValidation, WKNavigationDelegate, WKUIDelegate, WKDownloadDelegate {
     let window: NSWindow
     let vpn = ProtonVPN()
     let address = searchField("주소 또는 검색어")
@@ -54,6 +50,7 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         set {
             defaults.set(newValue.rawValue,forKey:"searchEngine")
             updateSearchHints()
+            settingsPage?.engine.selectItem(withTitle: newValue.rawValue)
         }
     }
     var tabs: [Tab] = []
@@ -64,6 +61,10 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
     var panel: SidePanel?
     var panelWindow: NSWindow?
     var startPage: StartPage?
+    private var settingsPage: BrowserSettingsView?
+    var appearanceMode: AppearanceMode {
+        defaults.string(forKey: AppearanceMode.defaultsKey).flatMap(AppearanceMode.init(rawValue:)) ?? .system
+    }
     private var back: NSButton!, forward: NSButton!, reload: NSButton!
     private let idleDelay: TimeInterval
     private var idleWork: DispatchWorkItem?
@@ -94,7 +95,8 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
     }
     func show() { window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     private func build() {
-        let root = ChromeSurface()
+        let root = NSView()
+        window.backgroundColor = Theme.chrome
         window.contentView = root
         back = button("chevron.left","뒤로 (⌘[)",self,#selector(goBack))
         forward = button("chevron.right","앞으로 (⌘])",self,#selector(goForward))
@@ -176,7 +178,7 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
     }
     func persist() {
         saveWork?.cancel()
-        let regular = tabs.filter { !$0.isPrivate }
+        let regular = tabs.filter { !$0.isPrivate && !$0.isSettings }
         let saved = regular.map { tab in
             let page = BrowsingActivity.sessionPage(tab.url, title: tab.title)
             return ["url": page.url?.absoluteString ?? "", "title": page.title]
@@ -204,6 +206,8 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
     }
     func navigate(_ url: URL) {
         guard Self.isWeb(url) else { return }
+        active.isSettings = false
+        active.settingsOrigin = nil
         active.url = url; active.error = nil; active.failedURL = nil
         active.title = url.host ?? url.absoluteString; active.state = nil
         if active.view == nil { displayTab() }
@@ -216,9 +220,7 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         BrowsingActivity.configureTab(config)
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         if !t.isPrivate { CacheCare.use(config.websiteDataStore, profile: "browser", defaults: defaults) }
-        let scripts = config.userContentController
-        scripts.add(t,contentWorld:.defaultClient,name:"edited")
-        scripts.addUserScript(WKUserScript(source:inputTracker,injectionTime:.atDocumentStart,forMainFrameOnly:false,in:.defaultClient))
+        BrowsingActivity.trackEdits(in: config, handler: t)
         let v = WKWebView(frame:.zero,configuration:config)
         v.allowsBackForwardNavigationGestures = true
         v.navigationDelegate = self; v.uiDelegate = self; t.view = v
@@ -238,22 +240,33 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         return v
     }
     func displayTab() {
-        page.subviews.forEach { $0.removeFromSuperview() }; startPage = nil
-        let t = active; t.lastUsed = Date()
-        if let url = t.url {
+        let t = active
+        t.lastUsed = Date()
+        let reuseHome = t.url == nil && !t.isSettings && !t.isPrivate &&
+            startPage?.isPrivate == false && startPage?.search.stringValue.isEmpty == true && startPage?.search.currentEditor() == nil
+        if !reuseHome {
+            page.subviews.forEach { $0.removeFromSuperview() }
+            startPage = nil
+            settingsPage = nil
+        }
+        if t.isSettings {
+            let settings = BrowserSettingsView(browser: self)
+            fill(settings, in: page)
+            settingsPage = settings
+        } else if let url = t.url {
             let existing = t.view != nil
             let v = t.view ?? makeView(t); fill(v,in:page)
             if !existing {
                 if let state = t.state { v.interactionState = state; t.state = nil }
                 if v.url == nil { v.load(request(for:url)) }
             }
-        } else {
-            let home = StartPage(target:self,action:#selector(enterAddress(_:)))
+        } else if !reuseHome {
+            let home = StartPage(target:self, action:#selector(enterAddress(_:)), isPrivate: t.isPrivate)
             fill(home,in:page); startPage = home; updateSearchHints()
         }
         address.stringValue = t.url?.absoluteString ?? ""
         syncUI(); renderTabs(); scheduleSave()
-        trim(keep:3)
+        trim(keep: active.url == nil ? 1 : 2)
     }
     private func syncUI() {
         let t = active
@@ -269,7 +282,7 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         }
         panel?.source = tabSource
         if address.currentEditor() == nil { address.stringValue = t.url?.absoluteString ?? "" }
-        window.title = t.url == nil ? "JMB" : t.title + " · JMB"
+        window.title = t.url == nil && !t.isSettings ? "JMB" : t.title + " · JMB"
         back.isEnabled = t.view?.canGoBack ?? false; forward.isEnabled = t.view?.canGoForward ?? false
         reload.isEnabled = t.url != nil
         notice.stringValue = t.error ?? ""; noticeBar.isHidden = t.error == nil
@@ -287,6 +300,45 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         guard let action = SearchEngine.alternative(for:active.failedURL ?? active.url) else { return }
         navigate(action.engine.search(action.query))
     }
+    @objc func openSettings() {
+        guard !active.isSettings else { return }
+        let isPrivate = active.isPrivate
+        if let index = tabs.firstIndex(where: { $0.isSettings && $0.isPrivate == isPrivate }) {
+            tabs[index].settingsOrigin = active
+            select(index)
+            return
+        }
+        let tab = Tab(title: "브라우저 설정", isPrivate: isPrivate)
+        tab.isSettings = true
+        tab.settingsOrigin = active
+        tabs.append(tab)
+        select(tabs.count - 1)
+    }
+    @objc func pickSettingsEngine(_ sender: NSPopUpButton) {
+        guard let title = sender.titleOfSelectedItem, let engine = SearchEngine(rawValue: title) else { return }
+        searchEngine = engine
+    }
+    @objc func pickSettingsAppearance(_ sender: NSPopUpButton) {
+        guard let mode = AppearanceMode.allCases.first(where: { $0.title == sender.titleOfSelectedItem }) else { return }
+        setAppearance(mode)
+    }
+    private func setAppearance(_ mode: AppearanceMode) {
+        defaults.set(mode.rawValue, forKey: AppearanceMode.defaultsKey)
+        NSApp.appearance = mode.appKitAppearance
+        settingsPage?.appearancePicker.selectItem(withTitle: mode.title)
+    }
+    @objc func chooseAppearance(_ item: NSMenuItem) {
+        guard let raw = item.representedObject as? String, let mode = AppearanceMode(rawValue: raw) else { return }
+        setAppearance(mode)
+    }
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(chooseAppearance(_:)) {
+            item.state = (item.representedObject as? String) == appearanceMode.rawValue ? .on : .off
+        } else if item.action == #selector(chooseEngine(_:)) {
+            item.state = item.title == searchEngine.rawValue ? .on : .off
+        }
+        return true
+    }
     @objc func chooseEngine(_ sender: NSMenuItem) {
         guard let engine = SearchEngine(rawValue:sender.title) else { return }
         searchEngine = engine
@@ -302,18 +354,23 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         DispatchQueue.main.asyncAfter(deadline: .now() + remaining, execute: work)
     }
     func trim(keep: Int, idleOnly: Bool = false) {
-        let loaded = tabs.filter { $0.view != nil }.count
-        if loaded <= keep { return }
-        let candidates = tabs.filter { $0 !== active && $0.view != nil && !$0.dirty }.sorted { $0.lastUsed < $1.lastUsed }
-        for t in candidates where !checks.contains(t.id) {
+        let loaded = tabs.filter { $0.view != nil }
+        guard loaded.count > keep else { return }
+        let background = loaded.filter { $0 !== active }.sorted { $0.lastUsed > $1.lastUsed }
+        let warmCount = max(0, keep - (active.view == nil ? 0 : 1))
+        for t in background.dropFirst(warmCount) where !t.dirty && !checks.contains(t.id) {
             guard let view = t.view, !view.isLoading else { continue }
-            checks.insert(t.id)
-            view.requestMediaPlaybackState { [weak self,weak t,weak view] state in
-                guard let self, let t else { return }
-                self.checks.remove(t.id)
+            let lastUsed = t.lastUsed
+            let id = t.id
+            checks.insert(id)
+            view.requestMediaPlaybackState { [weak self, weak t, weak view] state in
+                guard let self else { return }
+                self.checks.remove(id)
+                guard let t else { return }
                 guard (!idleOnly || Date().timeIntervalSince(self.lastTabSwitch) >= self.idleDelay),
-                      self.tabs.filter({ $0.view != nil }).count > keep, self.tabs.contains(t), t !== self.active, let view,
-                      t.view === view, !view.isLoading, !t.dirty, (state == .none || state == .paused), view.cameraCaptureState == .none, view.microphoneCaptureState == .none else { return }
+                      t.lastUsed == lastUsed, self.tabs.lazy.filter({ $0.view != nil }).prefix(keep + 1).count > keep,
+                      t !== self.active, let view, t.view === view, !view.isLoading, !t.dirty,
+                      state == .none || state == .paused, view.cameraCaptureState == .none, view.microphoneCaptureState == .none else { return }
                 t.state = view.interactionState; t.releaseView()
             }
         }
@@ -321,13 +378,24 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
     private func renderTabs(revealActive: Bool = true) {
         var items = tabBar.arrangedSubviews.compactMap { $0 as? TabStripItem }
         if items.map(\.tabID) != tabs.map(\.id) {
-            let existing = Dictionary(uniqueKeysWithValues:items.map { ($0.tabID,$0) })
-            for item in items {
+            let desired = Set(tabs.map(\.id))
+            for index in items.indices.reversed() where !desired.contains(items[index].tabID) {
+                let item = items.remove(at: index)
                 tabBar.removeArrangedSubview(item)
                 item.removeFromSuperview()
             }
-            items = tabs.map { existing[$0.id] ?? TabStripItem(tab:$0,target:self) }
-            items.forEach { tabBar.addArrangedSubview($0) }
+            for (index, tab) in tabs.enumerated() where index == items.count || items[index].tabID != tab.id {
+                let item: TabStripItem
+                if let oldIndex = items.firstIndex(where: { $0.tabID == tab.id }) {
+                    item = items.remove(at: oldIndex)
+                    tabBar.removeArrangedSubview(item)
+                    item.removeFromSuperview()
+                } else {
+                    item = TabStripItem(tab: tab, target: self)
+                }
+                items.insert(item, at: index)
+                tabBar.insertArrangedSubview(item, at: index)
+            }
         }
         for (index,item) in items.enumerated() {
             item.update(title: (tabs[index].isPrivate ? "비공개 · " : "") + tabs[index].title, selected:index == current)
@@ -356,12 +424,13 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
     @objc func addTab() { tabs.append(Tab()); select(tabs.count-1); focusAddress() }
     @objc func closeTab() { closeTab(at:current) }
     private func closeTab(at index: Int) {
-        if tabs.count == 1 && active.url == nil { window.performClose(nil); return }
+        if tabs.count == 1 && active.url == nil && !active.isSettings { window.performClose(nil); return }
         let wasActive = index == current
+        let origin = tabs[index].settingsOrigin
         tabs.remove(at:index).releaseView()
         if wasActive {
             if tabs.isEmpty { tabs.append(Tab()) }
-            select(min(index,tabs.count-1))
+            select(tabs.firstIndex(where: { $0 === origin }) ?? min(index,tabs.count-1))
         } else {
             if index < current { current -= 1 }
             renderTabs(revealActive:false)
@@ -402,7 +471,7 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         syncUI()
-        trim(keep:3)
+        trim(keep: active.url == nil ? 1 : 2)
         scheduleIdleTrim()
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {

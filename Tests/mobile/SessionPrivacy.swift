@@ -16,6 +16,21 @@ import Foundation
         let reopened = MobileBrowser(defaults: prefs)
         precondition(reopened.selected == launch.selected && reopened.tabs.count == 2 && reopened.active.url == nil)
         print("PASS mobile cold launch shows JMB Home and reuses it without loading restored pages")
+
+        let home = launch.active
+        launch.openSettings()
+        let settings = launch.active
+        launch.openSettings()
+        precondition(settings.isSettings && settings.web == nil && settings === launch.active)
+        launch.save()
+        precondition(MobileBrowser(defaults: prefs).tabs.count == 2)
+        launch.close(settings)
+        precondition(launch.active === home)
+        launch.add(isPrivate: true)
+        launch.openSettings()
+        precondition(launch.active.isPrivate && launch.active.isSettings)
+        print("PASS mobile native settings reuse, session exclusion, return to Home and private scope")
+
         let raw = "https://fixtureUser:fixture%40Password@example.invalid:8081/a%2Fb?q=a%26b#section"
         let expected = "https://example.invalid:8081/a%2Fb?q=a%26b#section"
         let rows = [["id": empty.uuidString, "title": "새 탭"], ["id": second.uuidString, "url": raw, "title": raw]]

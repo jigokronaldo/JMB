@@ -21,6 +21,8 @@ private struct Session: Codable {
 final class MobileTab: NSObject, ObservableObject, Identifiable, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     let id: UUID
     let isPrivate: Bool
+    @Published var isSettings = false
+    weak var settingsOrigin: MobileTab?
     private lazy var store: WKWebsiteDataStore = isPrivate ? .nonPersistent() : .default()
     @Published var url: URL?
     @Published var title: String
@@ -35,6 +37,7 @@ final class MobileTab: NSObject, ObservableObject, Identifiable, WKNavigationDel
     private var loading = false
     private var navigation: WKNavigation?
     var changed: (() -> Void)?
+    var finishedLoading: (() -> Void)?
     var openTab: ((URL) -> Void)?
 
     init(_ saved: SavedTab = SavedTab(), isPrivate: Bool = false) {
@@ -55,10 +58,7 @@ final class MobileTab: NSObject, ObservableObject, Identifiable, WKNavigationDel
         config.allowsInlineMediaPlayback = true
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         if !isPrivate { CacheCare.use(config.websiteDataStore, profile: "browser") }
-        let controller = config.userContentController
-        controller.add(self, contentWorld: .defaultClient, name: "edited")
-        let script = "addEventListener('input',e=>{if(e.isTrusted)webkit.messageHandlers.edited.postMessage(true)},{capture:true,once:false})"
-        controller.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient))
+        BrowsingActivity.trackEdits(in: config, handler: self)
         let view = WKWebView(frame: .zero, configuration: config)
         view.allowsBackForwardNavigationGestures = true
         view.navigationDelegate = self
@@ -86,6 +86,8 @@ final class MobileTab: NSObject, ObservableObject, Identifiable, WKNavigationDel
 
     func visit(_ value: URL) {
         guard BrowsingActivity.isWeb(value) else { return }
+        isSettings = false
+        settingsOrigin = nil
         revision += 1
         error = nil
         url = value
@@ -139,6 +141,7 @@ final class MobileTab: NSObject, ObservableObject, Identifiable, WKNavigationDel
     func webView(_ webView: WKWebView, didFinish action: WKNavigation!) {
         if action === navigation { loading = false; navigation = nil }
         update(from: webView)
+        finishedLoading?()
     }
 
     private func failed(_ action: WKNavigation?, _ failure: Error) {
@@ -198,6 +201,7 @@ final class MobileBrowser: ObservableObject {
     private let defaults: UserDefaults
     private var saveTask: Task<Void, Never>?
     private var recent: [UUID] = []
+    private var pendingSleep: Set<UUID> = []
     private var questionState: Question?
     private var privateQuestionOwner: UUID?
     private var includeScreen = true
@@ -241,6 +245,7 @@ final class MobileBrowser: ObservableObject {
 
     private func wire(_ tab: MobileTab) {
         tab.changed = { [weak self] in self?.scheduleSave() }
+        tab.finishedLoading = { [weak self] in self?.trimForActiveTab() }
         let privateMode = tab.isPrivate
         tab.openTab = { [weak self] url in self?.add(url, isPrivate: privateMode) }
     }
@@ -259,7 +264,7 @@ final class MobileBrowser: ObservableObject {
         recent.removeAll { $0 == tab.id }
         recent.append(tab.id)
         tab.activate()
-        trim(keeping: 3)
+        trimForActiveTab()
         scheduleSave()
     }
 
@@ -276,22 +281,53 @@ final class MobileBrowser: ObservableObject {
         tabs.remove(at: index)
         recent.removeAll { $0 == tab.id }
         if tabs.isEmpty { add() }
-        else if selected == tab.id { select(tabs[min(index, tabs.count - 1)]) }
+        else if selected == tab.id { select(tabs.first(where: { $0 === tab.settingsOrigin }) ?? tabs[min(index, tabs.count - 1)]) }
         else { scheduleSave() }
     }
 
     func resume(_ url: URL) {
         if let existing = tabs.first(where: { !$0.isPrivate && $0.url == url }) { select(existing) }
-        else if !active.isPrivate && active.url == nil { active.visit(url) } else { add(url) }
+        else if !active.isPrivate && !active.isSettings && active.url == nil { active.visit(url) } else { add(url) }
+    }
+
+    func openSettings() {
+        guard !active.isSettings else { return }
+        let privateMode = active.isPrivate
+        if let tab = tabs.first(where: { $0.isSettings && $0.isPrivate == privateMode }) {
+            tab.settingsOrigin = active
+            select(tab)
+            return
+        }
+        let tab = MobileTab(isPrivate: privateMode)
+        tab.isSettings = true
+        tab.settingsOrigin = active
+        tab.title = "브라우저 설정"
+        wire(tab)
+        tabs.append(tab)
+        select(tab)
+    }
+
+    private func trimForActiveTab() {
+        trim(keeping: active.url == nil ? 1 : 2)
     }
 
     func trim(keeping count: Int) {
-        let candidates = tabs.filter { $0.web != nil && !recent.suffix(count).contains($0.id) }
-        for tab in candidates {
-            Task { [weak self] in await tab.sleepIfIdle { [weak self] in
-                guard let self else { return false }
-                return self.selected != tab.id && !self.recent.suffix(count).contains(tab.id)
-            } }
+        let loaded = tabs.filter { $0.web != nil }
+        guard loaded.count > count else { return }
+        let loadedIDs = Set(loaded.map(\.id))
+        let warm = Set(recent.reversed().lazy.filter { loadedIDs.contains($0) }.prefix(count))
+        for tab in loaded where !warm.contains(tab.id) && pendingSleep.insert(tab.id).inserted {
+            let id = tab.id
+            Task { [weak self, weak tab] in
+                guard let self else { return }
+                defer { self.pendingSleep.remove(id) }
+                guard let tab else { return }
+                await tab.sleepIfIdle {
+                    let current = Set(self.tabs.lazy.filter { $0.web != nil }.map(\.id))
+                    return current.contains(tab.id) && self.selected != tab.id &&
+                        !self.recent.reversed().lazy.filter { current.contains($0) }.prefix(count).contains(tab.id)
+                }
+            }
         }
     }
 
@@ -304,7 +340,7 @@ final class MobileBrowser: ObservableObject {
     }
 
     func save() {
-        let regular = tabs.filter { !$0.isPrivate }
+        let regular = tabs.filter { !$0.isPrivate && !$0.isSettings }
         let session = Session(tabs: regular.map(\.saved), selected: regular.first(where: { $0.id == selected })?.id ?? regular.first?.id ?? UUID())
         if let bytes = try? JSONEncoder().encode(session) { defaults.set(bytes, forKey: "mobileSession") }
     }

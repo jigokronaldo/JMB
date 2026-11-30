@@ -26,6 +26,7 @@ extension AppearanceMode {
 }
 
 class ChromeSurface: NSView {
+    override var isOpaque: Bool { true }
     override func draw(_ dirtyRect: NSRect) { Theme.chrome.setFill(); dirtyRect.fill() }
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
@@ -33,18 +34,6 @@ class ChromeSurface: NSView {
     }
 }
 
-private final class CoastView: NSView {
-    override var isFlipped: Bool { true }
-    override var isOpaque: Bool { true }
-    override func draw(_ dirtyRect: NSRect) {
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
-        CoastArtwork.draw(in: context, size: bounds.size, dark: effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
-    }
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        needsDisplay = true
-    }
-}
 
 func label(_ text: String, size: CGFloat, weight: NSFont.Weight = .regular) -> NSTextField {
     let v = NSTextField(labelWithString: text)
@@ -162,12 +151,54 @@ final class Ripple: NSView {
         }
     }
 }
+private final class HomeSettingsButton: NSButton {
+    override func draw(_ dirtyRect: NSRect) {
+        let rect = bounds.insetBy(dx: 1, dy: 1)
+        let shape = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
+        Theme.input.setFill()
+        shape.fill()
+        Theme.edge.setStroke()
+        shape.stroke()
+        super.draw(dirtyRect)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}
+
 final class StartPage: NSView {
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { true }
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        CoastArtwork.draw(in: context, size: bounds.size, dark: effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
+    }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+
     let search = searchField("검색어 또는 웹 주소")
-    init(target: AnyObject, action: Selector) {
+    let isPrivate: Bool
+    init(target: Browser, action: Selector, isPrivate: Bool) {
+        self.isPrivate = isPrivate
         super.init(frame: .zero)
-        let background = CoastView()
-        fill(background, in: self)
+        let settings = HomeSettingsButton(title: "브라우저 설정", image: NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)!, target: target, action: #selector(Browser.openSettings))
+        settings.isBordered = false
+        settings.contentTintColor = Theme.ink
+        settings.imagePosition = .imageLeading
+        settings.setAccessibilityIdentifier("homeSettings")
+        settings.setAccessibilityLabel("브라우저 설정")
+        settings.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(settings)
+        NSLayoutConstraint.activate([
+            settings.widthAnchor.constraint(greaterThanOrEqualToConstant: 120),
+            settings.heightAnchor.constraint(equalToConstant: 32),
+            settings.trailingAnchor.constraint(equalTo: self.trailingAnchor, constant: -16),
+            settings.bottomAnchor.constraint(equalTo: self.bottomAnchor, constant: -12)
+        ])
         let mark = Ripple()
         mark.widthAnchor.constraint(equalToConstant: 61).isActive = true
         mark.heightAnchor.constraint(equalToConstant: 61).isActive = true
@@ -181,17 +212,58 @@ final class StartPage: NSView {
         search.target = target; search.action = action
         let group = stack([brand,search], vertical: true, spacing: 20)
         group.alignment = .centerX
-        background.addSubview(group)
+        addSubview(group)
         group.translatesAutoresizingMaskIntoConstraints = false
-        let preferredWidth = group.widthAnchor.constraint(equalTo: background.widthAnchor, constant: -40)
+        let preferredWidth = group.widthAnchor.constraint(equalTo: self.widthAnchor, constant: -40)
         preferredWidth.priority = .defaultLow
         NSLayoutConstraint.activate([
-            group.centerXAnchor.constraint(equalTo: background.centerXAnchor),
-            group.centerYAnchor.constraint(equalTo: background.centerYAnchor, constant: -25),
-            group.widthAnchor.constraint(lessThanOrEqualTo: background.widthAnchor, constant: -40),
+            group.centerXAnchor.constraint(equalTo: self.centerXAnchor),
+            group.centerYAnchor.constraint(equalTo: self.centerYAnchor, constant: -25),
+            group.widthAnchor.constraint(lessThanOrEqualTo: self.widthAnchor, constant: -40),
             group.widthAnchor.constraint(lessThanOrEqualToConstant: 640),
             preferredWidth, search.widthAnchor.constraint(equalTo: group.widthAnchor),
             search.heightAnchor.constraint(equalToConstant: 58)
+        ])
+    }
+    required init?(coder: NSCoder) { fatalError() }
+}
+
+@MainActor
+final class BrowserSettingsView: ChromeSurface {
+    let appearancePicker = NSPopUpButton()
+    let engine = NSPopUpButton()
+
+    init(browser: Browser) {
+        super.init(frame: .zero)
+        let title = label("브라우저 설정", size: 28, weight: .bold)
+        title.textColor = Theme.ink
+        appearancePicker.addItems(withTitles: AppearanceMode.allCases.map(\.title))
+        appearancePicker.selectItem(withTitle: browser.appearanceMode.title)
+        appearancePicker.setAccessibilityLabel("화면 모드")
+        appearancePicker.target = browser
+        appearancePicker.action = #selector(Browser.pickSettingsAppearance(_:))
+        engine.addItems(withTitles: SearchEngine.allCases.map(\.rawValue))
+        engine.selectItem(withTitle: browser.searchEngine.rawValue)
+        engine.setAccessibilityLabel("검색 엔진")
+        engine.target = browser
+        engine.action = #selector(Browser.pickSettingsEngine(_:))
+        let passkeys = NSButton(title: "JMB 패스키 사용 설정", target: browser, action: #selector(Browser.enablePasskeys))
+        let provider = NSButton(title: "패스키 제공자 설정", target: browser, action: #selector(Browser.configurePasskeys))
+        let grid = NSGridView(views: [
+            [label("화면 모드", size: 14), appearancePicker],
+            [label("검색 엔진", size: 14), engine],
+            [label("패스키", size: 14), passkeys],
+            [NSGridCell.emptyContentView, provider]
+        ])
+        grid.rowSpacing = 12
+        grid.columnSpacing = 18
+        grid.xPlacement = .leading
+        let form = stack([title, grid], vertical: true, spacing: 22)
+        addSubview(form)
+        form.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            form.centerXAnchor.constraint(equalTo: centerXAnchor),
+            form.topAnchor.constraint(equalTo: topAnchor, constant: 32)
         ])
     }
     required init?(coder: NSCoder) { fatalError() }

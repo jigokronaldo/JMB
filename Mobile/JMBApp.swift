@@ -130,14 +130,54 @@ private struct TabButton: View {
     }
 }
 
+private struct BrowserSettings: View {
+    @AppStorage("searchEngine") private var engine = SearchEngine.google.rawValue
+    @AppStorage(AppearanceMode.defaultsKey) private var appearance: AppearanceMode = .system
+    @State private var message = ""
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("화면 모드", selection: $appearance) {
+                    ForEach(AppearanceMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                Picker("검색 엔진", selection: $engine) {
+                    ForEach(SearchEngine.allCases, id: \.rawValue) { Text($0.rawValue).tag($0.rawValue) }
+                }
+            } header: { Text("브라우저 설정").font(.title.bold()).foregroundStyle(BrowserTint.ink.swiftUIColor) }
+            Section("패스키") {
+                Button("JMB 패스키 사용 설정") { Task { message = await Passkeys.requestBrowserAccess() } }
+                Button("패스키 제공자 설정") { Task { message = await Passkeys.configureProvider() } }
+            }
+        }
+        .pickerStyle(.menu)
+        .scrollContentBackground(.hidden).background(BrowserTint.chrome.swiftUIColor)
+        .alert("패스키", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
+            Button("확인") { message = "" }
+        } message: { Text(message) }
+    }
+}
+
 private struct Page: View {
     @ObservedObject var tab: MobileTab
     let focus: () -> Void
+    let openSettings: () -> Void
     var body: some View {
         ZStack {
-            if let web = tab.web { Surface(web: web).id(ObjectIdentifier(web)) }
+            if tab.isSettings { BrowserSettings() }
+            else if let web = tab.web { Surface(web: web).id(ObjectIdentifier(web)) }
             else {
-                HomeCoast()
+                HomeCoast().overlay(alignment: .bottomTrailing) {
+                    Button(action: openSettings) {
+                        Label("브라우저 설정", systemImage: "gearshape")
+                            .font(.subheadline.weight(.semibold)).padding(.horizontal, 12)
+                            .frame(minHeight: 44)
+                            .background(BrowserTint.input.swiftUIColor, in: Capsule())
+                    }
+                    .buttonStyle(.plain).foregroundStyle(BrowserTint.ink.swiftUIColor)
+                    .accessibilityIdentifier("homeSettings")
+                    .padding(12)
+                }
                 VStack(spacing: 20) {
                     HStack(spacing: 10) {
                         Image("Wave").resizable().frame(width: 54, height: 54).accessibilityHidden(true)
@@ -257,7 +297,10 @@ struct BrowserWindow: View {
                         SidecarDivider(pane: chat, width: chatWidth, maximum: budget - gptWidth) { paneWidths[chat] = $0 }
                             .id(chat)
                     }
-                    Page(tab: browser.active) { editAddress = true }
+                    Page(tab: browser.active, focus: { editAddress = true }, openSettings: {
+                        editAddress = false
+                        browser.openSettings()
+                    })
                     if hasGPT {
                         SidecarDivider(pane: .gpt, width: gptWidth, maximum: budget - chatWidth) { paneWidths[.gpt] = $0 }
                         panel(.gpt).frame(width: gptWidth)
@@ -267,7 +310,7 @@ struct BrowserWindow: View {
                 HStack(spacing: 0) {
                     ScrollViewReader { reader in
                         ScrollView(.horizontal) {
-                            HStack(spacing: 3) {
+                            LazyHStack(spacing: 3) {
                                 ForEach(browser.tabs) { tab in
                                     TabButton(tab: tab, selected: browser.selected == tab.id, select: {
                                         editAddress = false; browser.select(tab)
@@ -279,7 +322,7 @@ struct BrowserWindow: View {
                     }
                     Button { browser.add(); editAddress = true } label: { Image(systemName: "plus").frame(width: 44, height: 44) }
                         .keyboardShortcut("t").accessibilityLabel("새 탭 추가").accessibilityIdentifier("addTab")
-                }.padding(.horizontal, 4).background(BrowserTint.chrome.swiftUIColor)
+                }.frame(height: 52).padding(.horizontal, 4).background(BrowserTint.chrome.swiftUIColor)
             }
             .sheet(item: $compactPane, onDismiss: { if compactPane != .gpt && !panes.contains(.gpt) { browser.closeQuestion() } }) { pane in
                 panel(pane)

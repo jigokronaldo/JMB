@@ -35,6 +35,21 @@ MainActor.assumeIsolated {
         precondition(field.stringValue == "한")
     }
     print("PASS toolbar and Home keep the focused editor beside the search icon during Korean input")
+
+    let home = browser.active
+    browser.openSettings()
+    let settings = browser.active
+    browser.openSettings()
+    precondition(settings.isSettings && settings.view == nil && browser.active === settings)
+    browser.persist()
+    precondition((prefs.array(forKey: "tabs") ?? []).count == 3)
+    browser.closeTab()
+    precondition(browser.active === home)
+    browser.addPrivateTab()
+    browser.openSettings()
+    precondition(browser.active.isPrivate && browser.active.isSettings)
+    print("PASS native settings reuse, session exclusion, return to Home and private scope")
+
 }
 
 MainActor.assumeIsolated {

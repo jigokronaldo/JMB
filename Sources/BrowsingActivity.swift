@@ -19,6 +19,25 @@ enum BrowsingActivity {
         return "Version/" + version + " Safari/605.1.15 JMB"
     }()
 
+    // A document only needs to tell the browser about its first edit. Reassert it on back/forward restoration.
+    @MainActor private static let editTracker = WKUserScript(source: """
+        (() => {
+            const notify = () => webkit.messageHandlers.edited.postMessage(true);
+            function firstEdit(event) {
+                if (!event.isTrusted) return;
+                removeEventListener("input", firstEdit, true);
+                notify();
+                addEventListener("pageshow", event => { if (event.persisted) notify(); });
+            }
+            addEventListener("input", firstEdit, { capture: true, passive: true });
+        })();
+        """, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .defaultClient)
+
+    @MainActor static func trackEdits(in config: WKWebViewConfiguration, handler: WKScriptMessageHandler) {
+        config.userContentController.add(handler, contentWorld: .defaultClient, name: "edited")
+        config.userContentController.addUserScript(editTracker)
+    }
+
     @MainActor static func configureTab(_ config: WKWebViewConfiguration) {
         let platformToken = config.applicationNameForUserAgent ?? ""
         let suffix = tabUserAgentSuffix

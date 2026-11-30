@@ -18,6 +18,7 @@ final class Application: NSObject, NSApplicationDelegate {
             item.target = target; item.keyEquivalentModifierMask = modifiers
         }
         let app = submenu("JMB")
+        command(app,"브라우저 설정…",#selector(Browser.openSettings),",",b)
         command(app,"JMB 가리기",#selector(NSApplication.hide(_:)),"h",NSApp)
         command(app,"JMB 종료",#selector(NSApplication.terminate(_:)),"q",NSApp)
         let tab = submenu("탭")
@@ -30,8 +31,8 @@ final class Application: NSObject, NSApplicationDelegate {
         for (title,action,key) in [("실행 취소","undo:","z"),("오려두기","cut:","x"),("복사","copy:","c"),("붙여넣기","paste:","v"),("모두 선택","selectAll:","a")] { command(edit,title,NSSelectorFromString(action),key,nil) }
         let display = submenu("화면")
         for mode in AppearanceMode.allCases {
-            let item = display.addItem(withTitle:mode.title, action:#selector(chooseAppearance(_:)), keyEquivalent:"")
-            item.target = self
+            let item = display.addItem(withTitle:mode.title, action:#selector(Browser.chooseAppearance(_:)), keyEquivalent:"")
+            item.target = b
             item.representedObject = mode.rawValue
             item.state = mode == appearance ? .on : .off
         }
@@ -62,13 +63,6 @@ final class Application: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--show-gpt") { b.togglePanel() }
         if !pendingURLs.isEmpty { openURLs(pendingURLs); pendingURLs.removeAll() }
     }
-    @objc func chooseAppearance(_ item: NSMenuItem) {
-        guard let raw = item.representedObject as? String, let mode = AppearanceMode(rawValue: raw) else { return }
-        UserDefaults.standard.set(raw, forKey: AppearanceMode.defaultsKey)
-        NSApp.appearance = mode.appKitAppearance
-        item.menu?.items.forEach { $0.state = $0 === item ? .on : .off }
-    }
-
     func application(_ application: NSApplication, open urls: [URL]) {
         if browser == nil { pendingURLs.append(contentsOf:urls) } else { openURLs(urls) }
     }
@@ -80,7 +74,7 @@ final class Application: NSObject, NSApplicationDelegate {
     }
     func openURLs(_ urls: [URL]) {
         guard let browser else { return }
-        for url in urls where Browser.isWeb(url) { if browser.active.url != nil { browser.addTab() }; browser.navigate(url) }
+        for url in urls where Browser.isWeb(url) { if browser.active.url != nil || browser.active.isSettings { browser.addTab() }; browser.navigate(url) }
         browser.show()
     }
     func applicationDidBecomeActive(_ notification: Notification) { browser?.vpn.refresh() }
