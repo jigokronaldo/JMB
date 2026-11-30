@@ -127,7 +127,7 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         noticeBar = stack([notice,NSView(),retry,alternate],spacing:6)
         noticeBar.edgeInsets = .init(top:4,left:12,bottom:4,right:12)
         noticeBar.isHidden = true
-        row.orientation = .horizontal; row.spacing = 0; row.alignment = .top
+        row.orientation = .horizontal; row.spacing = 0; row.alignment = .top; row.distribution = .fill
         row.addArrangedSubview(page); page.heightAnchor.constraint(equalTo:row.heightAnchor).isActive = true
         let contents = stack([nav,line(),noticeBar,row,line(),bar],vertical:true,spacing:0)
         fill(contents,in:root)

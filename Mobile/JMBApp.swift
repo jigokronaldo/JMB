@@ -80,10 +80,14 @@ private struct Page: View {
                     Text("JMB").font(.largeTitle.bold())
                     Button(action: focus) {
                         Label("주소 또는 검색어 입력", systemImage: "magnifyingglass")
-                            .font(.body).foregroundStyle(.secondary)
-                            .padding(.horizontal, 12).frame(minHeight: 44)
+                            .font(.title3).foregroundStyle(.secondary)
+                            .padding(.horizontal, 8)
+                            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
                             .modifier(SearchSurface(focused: false))
+                            .contentShape(Capsule())
                     }.buttonStyle(.plain)
+                        .frame(maxWidth: 640)
+                        .padding(.horizontal, 20)
                 }
             }
             if let error = tab.error {

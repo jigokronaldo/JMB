@@ -17,6 +17,24 @@ MainActor.assumeIsolated {
     let reopened = Browser(defaults: prefs)
     precondition(reopened.startPage != nil && reopened.tabs.count == 3 && reopened.active.url == nil)
     print("PASS cold launch shows native JMB Home, keeps saved tabs unloaded and reuses Home")
+
+    browser.window.contentView?.layoutSubtreeIfNeeded()
+    for field in [browser.address, browser.startPage!.search] {
+        precondition(browser.window.makeFirstResponder(field))
+        let editor = field.currentEditor() as! NSTextView
+        let cell = field.cell as! NSSearchFieldCell
+        let editorRect = field.convert(editor.bounds, from: editor)
+        let textRect = cell.searchTextRect(forBounds: field.bounds)
+        precondition(abs(editorRect.minX - textRect.minX) <= 1)
+        precondition(editorRect.minX > cell.searchButtonRect(forBounds: field.bounds).midX)
+        precondition(abs(editorRect.midY - field.bounds.midY) <= 2)
+        editor.setMarkedText("한", selectedRange: NSRange(location: 1, length: 0),
+                             replacementRange: NSRange(location: NSNotFound, length: 0))
+        precondition(editor.hasMarkedText())
+        editor.unmarkText()
+        precondition(field.stringValue == "한")
+    }
+    print("PASS toolbar and Home keep the focused editor beside the search icon during Korean input")
 }
 
 MainActor.assumeIsolated {

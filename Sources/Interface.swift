@@ -57,11 +57,13 @@ func line(vertical: Bool = false) -> NSBox {
     return b
 }
 private final class AddressSearchCell: NSSearchFieldCell {
+    // Keep AppKit's bezel layout for the field editor while the view paints the capsule.
+    override func draw(withFrame frame: NSRect, in view: NSView) {
+        drawInterior(withFrame: frame, in: view)
+    }
+
     override func searchTextRect(forBounds bounds: NSRect) -> NSRect {
-        let rect = super.searchTextRect(forBounds: bounds.insetBy(dx: 4, dy: 0))
-        let font = self.font ?? .systemFont(ofSize: NSFont.systemFontSize)
-        let height = min(rect.height, ceil(font.ascender - font.descender + font.leading))
-        return NSRect(x: rect.minX, y: floor(rect.midY - height / 2), width: rect.width, height: height)
+        super.searchTextRect(forBounds: bounds.insetBy(dx: 4, dy: 0))
     }
 
     override func searchButtonRect(forBounds bounds: NSRect) -> NSRect {
@@ -116,8 +118,7 @@ func searchField(_ help: String) -> NSSearchField {
     f.sendsSearchStringImmediately = false
     f.sendsWholeSearchString = true
     f.maximumRecents = 0
-    f.isBezeled = false
-    f.isBordered = false
+    f.isBezeled = true
     f.drawsBackground = false
     f.focusRingType = .none
     return f
@@ -150,15 +151,23 @@ final class StartPage: NSView {
         mark.heightAnchor.constraint(equalToConstant: 61).isActive = true
         let title = label("JMB", size: 44, weight: .semibold)
         title.textColor = Theme.accent
+        search.font = .systemFont(ofSize: 20)
         search.target = target; search.action = action
         let group = stack([mark,title,search], vertical: true, spacing: 12)
         group.alignment = .centerX
         group.setCustomSpacing(25, after: title)
         background.addSubview(group)
         group.translatesAutoresizingMaskIntoConstraints = false
-        let width = search.widthAnchor.constraint(equalToConstant: 370)
-        width.priority = .defaultHigh
-        NSLayoutConstraint.activate([group.centerXAnchor.constraint(equalTo: background.centerXAnchor), group.centerYAnchor.constraint(equalTo: background.centerYAnchor, constant: -25), group.widthAnchor.constraint(lessThanOrEqualTo: background.widthAnchor, constant: -40), width, search.heightAnchor.constraint(equalToConstant: 37)])
+        let preferredWidth = group.widthAnchor.constraint(equalTo: background.widthAnchor, constant: -40)
+        preferredWidth.priority = .defaultLow
+        NSLayoutConstraint.activate([
+            group.centerXAnchor.constraint(equalTo: background.centerXAnchor),
+            group.centerYAnchor.constraint(equalTo: background.centerYAnchor, constant: -25),
+            group.widthAnchor.constraint(lessThanOrEqualTo: background.widthAnchor, constant: -40),
+            group.widthAnchor.constraint(lessThanOrEqualToConstant: 640),
+            preferredWidth, search.widthAnchor.constraint(equalTo: group.widthAnchor),
+            search.heightAnchor.constraint(equalToConstant: 58)
+        ])
     }
     required init?(coder: NSCoder) { fatalError() }
 }
