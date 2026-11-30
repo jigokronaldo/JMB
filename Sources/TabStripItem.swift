@@ -63,13 +63,21 @@ final class TabStripItem: NSView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        let shape = NSBezierPath(roundedRect:bounds.insetBy(dx:1,dy:0.75),xRadius:13,yRadius:13)
-        let ink = selected ? Theme.accent : NSColor.labelColor
-        ink.withAlphaComponent(selected ? 0.22 : 0.08).setFill()
-        shape.fill()
-        ink.withAlphaComponent(selected ? 1 : 0.26).setStroke()
-        shape.lineWidth = selected ? 1.5 : 1
-        shape.stroke()
+        let rect = bounds.insetBy(dx: 1, dy: 1)
+        if selected {
+            let shape = NSBezierPath(roundedRect: rect, xRadius: 11, yRadius: 11)
+            Theme.selectedTab.setFill()
+            shape.fill()
+            Theme.edge.setStroke()
+            shape.lineWidth = 1
+            shape.stroke()
+            let indicator = NSRect(x: rect.minX + 9, y: rect.maxY - 3.5, width: min(33, rect.width / 3), height: 2.5)
+            Theme.accent.setFill()
+            NSBezierPath(roundedRect: indicator, xRadius: 1.25, yRadius: 1.25).fill()
+        } else {
+            Theme.edge.withAlphaComponent(0.7).setFill()
+            NSRect(x: rect.maxX-0.5, y: rect.midY-7, width: 1, height: 14).fill()
+        }
     }
 
     override func viewDidChangeEffectiveAppearance() {

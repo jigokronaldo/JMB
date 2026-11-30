@@ -3,7 +3,7 @@ import Combine
 import WebKit
 
 @MainActor
-final class DirectPanel: NSView {
+final class DirectPanel: ChromeSurface {
     let chat: ChatSidecar
     let web: WKWebView
     let status = NSTextField(wrappingLabelWithString: "")
@@ -15,6 +15,7 @@ final class DirectPanel: NSView {
         web = chat.makeView()
         super.init(frame: .zero)
         let title = label(service.title, size:16, weight:.semibold)
+        title.textColor = Theme.ink
         let header = stack([title, NSView(), button("tray", "받은 메시지함", self, #selector(inbox)),
                             button("arrow.clockwise", service.title + " 새로고침", self, #selector(reload)),
                             button("xmark", service.title + " 닫기", self, #selector(closePanel))], spacing:3)

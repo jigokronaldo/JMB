@@ -119,7 +119,7 @@ private final class PromptCell: NSTextFieldCell {
 }
 
 @MainActor
-final class SidePanel: NSView {
+final class SidePanel: ChromeSurface {
     let service = AnswerService()
     let mode = NSSegmentedControl(labels: QuestionScope.allCases.map(\.label), trackingMode: .selectOne, target: nil, action: nil)
     let question = NSTextField()
@@ -144,8 +144,10 @@ final class SidePanel: NSView {
     override init(frame: CGRect) {
         super.init(frame: frame)
         let title = label("GPT 사이드카", size: 19, weight: .semibold)
+        title.textColor = Theme.ink
         let spacer = NSView()
         let header = stack([title,spacer,button("macwindow.on.rectangle","창 분리 또는 다시 붙이기",self,#selector(pop)),button("xmark","사이드카 닫기",self,#selector(closePanel))])
+        mode.selectedSegmentBezelColor = Theme.accent
         mode.selectedSegment = 0
         mode.target = self; mode.action = #selector(modeChanged)
         let cell = PromptCell(textCell: "")
@@ -153,6 +155,7 @@ final class SidePanel: NSView {
         question.cell = cell
         question.font = .systemFont(ofSize: 14); question.controlSize = .large
         question.target = self; question.action = #selector(submit)
+        send.bezelColor = Theme.accent
         send.bezelStyle = .rounded; send.target = self; send.action = #selector(submit)
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true; scroll.autohidesScrollers = true; scroll.drawsBackground = false

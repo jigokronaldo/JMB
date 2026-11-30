@@ -2,11 +2,16 @@ import AppKit
 
 enum Theme {
     static let accent = NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(srgbRed: 0.43, green: 0.82, blue: 0.75, alpha: 1) : NSColor(srgbRed: 0.06, green: 0.37, blue: 0.32, alpha: 1) }
-    static let paper = NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(white: 0.115, alpha: 1) : NSColor(srgbRed: 0.974, green: 0.972, blue: 0.950, alpha: 1) }
-    static let input = NSColor(name: nil) { appearance in
-        appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            ? NSColor(srgbRed: 0.16, green: 0.18, blue: 0.18, alpha: 1)
-            : NSColor(srgbRed: 0.99, green: 0.99, blue: 0.98, alpha: 1)
+    static let chrome = adaptive(.chrome)
+    static let input = adaptive(.input)
+    static let ink = adaptive(.ink)
+    static let edge = adaptive(.edge)
+    static let selectedTab = adaptive(.selectedTab)
+
+    private static func adaptive(_ tint: BrowserTint) -> NSColor {
+        NSColor(name: nil) { appearance in
+            NSColor(cgColor: tint.color(isDark: appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua))!
+        }
     }
 }
 
@@ -20,10 +25,27 @@ extension AppearanceMode {
     }
 }
 
-final class Surface: NSView {
-    var color: NSColor = Theme.paper
-    override func draw(_ dirtyRect: NSRect) { color.setFill(); bounds.fill() }
+class ChromeSurface: NSView {
+    override func draw(_ dirtyRect: NSRect) { Theme.chrome.setFill(); dirtyRect.fill() }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
 }
+
+private final class CoastView: NSView {
+    override var isFlipped: Bool { true }
+    override var isOpaque: Bool { true }
+    override func draw(_ dirtyRect: NSRect) {
+        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        CoastArtwork.draw(in: context, size: bounds.size, dark: effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
+    }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
+    }
+}
+
 func label(_ text: String, size: CGFloat, weight: NSFont.Weight = .regular) -> NSTextField {
     let v = NSTextField(labelWithString: text)
     v.font = .systemFont(ofSize: size, weight: weight)
@@ -78,13 +100,13 @@ private final class AddressSearchCell: NSSearchFieldCell {
 private final class AddressSearchField: NSSearchField {
     override func draw(_ dirtyRect: NSRect) {
         let rect = bounds.insetBy(dx: 1, dy: 1)
-        let radius = rect.height / 2
+        let radius = min(18, rect.height * 0.39)
         let path = NSBezierPath(roundedRect: rect, xRadius: radius, yRadius: radius)
         let focused = currentEditor() != nil
         Theme.input.setFill()
         path.fill()
-        (focused ? Theme.accent : NSColor.labelColor.withAlphaComponent(0.27)).setStroke()
-        path.lineWidth = focused ? 1.5 : 1
+        (focused ? Theme.accent : Theme.edge).setStroke()
+        path.lineWidth = focused ? 2 : 1
         path.stroke()
         super.draw(dirtyRect)
     }
@@ -144,18 +166,21 @@ final class StartPage: NSView {
     let search = searchField("검색어 또는 웹 주소")
     init(target: AnyObject, action: Selector) {
         super.init(frame: .zero)
-        let background = Surface()
+        let background = CoastView()
         fill(background, in: self)
         let mark = Ripple()
         mark.widthAnchor.constraint(equalToConstant: 61).isActive = true
         mark.heightAnchor.constraint(equalToConstant: 61).isActive = true
-        let title = label("JMB", size: 44, weight: .semibold)
-        title.textColor = Theme.accent
+        let title = label("JMB", size: 62, weight: .bold)
+        if let descriptor = title.font?.fontDescriptor.withDesign(.serif) {
+            title.font = NSFont(descriptor: descriptor, size: 62)
+        }
+        title.textColor = Theme.ink
+        let brand = stack([mark, title], spacing: 12)
         search.font = .systemFont(ofSize: 20)
         search.target = target; search.action = action
-        let group = stack([mark,title,search], vertical: true, spacing: 12)
+        let group = stack([brand,search], vertical: true, spacing: 20)
         group.alignment = .centerX
-        group.setCustomSpacing(25, after: title)
         background.addSubview(group)
         group.translatesAutoresizingMaskIntoConstraints = false
         let preferredWidth = group.widthAnchor.constraint(equalTo: background.widthAnchor, constant: -40)

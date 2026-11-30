@@ -122,7 +122,7 @@ struct AssistantPane: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("GPT").font(.headline)
+                Text("GPT").font(.title3.bold()).foregroundStyle(BrowserTint.ink.swiftUIColor)
                 Spacer()
                 Button { settings = true } label: { Image(systemName: "gearshape").frame(minWidth: 44, minHeight: 44) }.accessibilityLabel("GPT 연결 설정")
                 Button(action: close) { Image(systemName: "xmark").frame(minWidth: 44, minHeight: 44) }.accessibilityLabel("GPT 닫기")
@@ -136,7 +136,7 @@ struct AssistantPane: View {
                     if question.running { question.stop() } else { question.ask(in: browser) }
                 }.disabled(!question.running && question.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-        }.padding().sheet(isPresented: $settings) { RelayForm() }
+        }.padding().background(BrowserTint.chrome.swiftUIColor).sheet(isPresented: $settings) { RelayForm() }
     }
 }
 
@@ -167,12 +167,12 @@ struct ChatPane: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(chat.service.title).font(.headline)
+                Text(chat.service.title).font(.headline).foregroundStyle(BrowserTint.ink.swiftUIColor)
                 Spacer()
                 Button(action: chat.reload) { Image(systemName: "arrow.clockwise").frame(minWidth: 44, minHeight: 44) }
                     .accessibilityLabel(chat.service.title + " 새로고침")
                 Button("닫기", action: close).frame(minHeight: 44).accessibilityLabel(chat.service.title + " 닫기")
-            }.padding(.horizontal)
+            }.padding(.horizontal).background(BrowserTint.chrome.swiftUIColor)
             if let error = chat.error { Text(error).font(.caption).padding(.horizontal) }
             ChatWeb(chat: chat, open: open)
         }

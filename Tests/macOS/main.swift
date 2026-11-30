@@ -1,17 +1,6 @@
 import AppKit
 import WebKit
 MainActor.assumeIsolated {
-    let page = URL(string: "https://example.org:8443/account/recover?ticket=sample#redirect")!
-    precondition(Passkeys.safariSite(page, isPrivate: false)?.absoluteString == "https://example.org:8443/")
-    precondition(Passkeys.safariSite(page, isPrivate: true) == nil)
-    precondition(Passkeys.safariSite(nil, isPrivate: false) == nil)
-    for text in ["file:///tmp/test", "http://example.org/", "https://user:pass@example.org/"] {
-        precondition(Passkeys.safariSite(URL(string: text), isPrivate: false) == nil)
-    }
-    print("PASS Safari passkey handoff limits the destination to an ordinary HTTPS site's origin")
-}
-
-MainActor.assumeIsolated {
     _ = NSApplication.shared
     let domain = "local.jmb.launch-test." + UUID().uuidString
     let prefs = UserDefaults(suiteName: domain)!

@@ -8,7 +8,7 @@ import Security
 @MainActor
 enum Passkeys {
     static func requestBrowserAccess() async -> String {
-        let missingCapability = "이 JMB 설치본에는 웹사이트 패스키를 사용할 Apple 브라우저 권한이 없습니다. 지금은 사이트를 Safari에서 열어 패스키를 사용할 수 있습니다."
+        let missingCapability = "이 JMB 설치본에는 웹사이트 패스키를 사용할 Apple 브라우저 권한이 없습니다."
         #if os(macOS)
         guard let task = SecTaskCreateFromSelf(nil),
               SecTaskCopyValueForEntitlement(task, "com.apple.developer.web-browser.public-key-credential" as CFString, nil) as? Bool == true
@@ -33,17 +33,6 @@ enum Passkeys {
         @unknown default: return "시스템에서 패스키 접근 상태를 확인할 수 없습니다."
         }
         #endif
-    }
-
-    // Open the site's origin only. Login callbacks and one-time links can contain secrets.
-    static func safariSite(_ url: URL?, isPrivate: Bool) -> URL? {
-        guard !isPrivate, let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-              parts.scheme?.lowercased() == "https", let host = parts.host, !host.isEmpty,
-              parts.user == nil, parts.password == nil else { return nil }
-        parts.path = "/"
-        parts.query = nil
-        parts.fragment = nil
-        return parts.url
     }
 
     static func configureProvider() async -> String {

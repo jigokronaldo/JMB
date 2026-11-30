@@ -94,7 +94,7 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
     }
     func show() { window.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true) }
     private func build() {
-        let root = NSView()
+        let root = ChromeSurface()
         window.contentView = root
         back = button("chevron.left","뒤로 (⌘[)",self,#selector(goBack))
         forward = button("chevron.right","앞으로 (⌘])",self,#selector(goForward))
@@ -107,6 +107,7 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
         let dm = NSButton(title:"DM",image:NSImage(systemSymbolName:"bubble.left",accessibilityDescription:nil)!,target:self,action:#selector(toggleDirect))
         dm.imagePosition = .imageLeading; dm.bezelStyle = .rounded; dm.toolTip = "Instagram DM (⌥⌘I)"; dm.setAccessibilityLabel("Instagram DM")
         let discord = button("bubble.left.and.bubble.right", "Discord 사이드카 (⌥⌘D)", self, #selector(toggleDiscord))
+        for control in [ai, dm] { control.contentTintColor = Theme.ink }
         vpn.onIssue = { [weak self] message in self?.vpnIssue(message) }
         let nav = stack([dm,discord,back,forward,reload,address,vpn.button,ai],spacing:5)
         nav.edgeInsets = .init(top:1,left:10,bottom:1,right:10)
@@ -382,22 +383,6 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
     }
     @objc func enablePasskeys() {
         Task { showPasskeyMessage(await Passkeys.requestBrowserAccess()) }
-    }
-    @objc func openPasskeySiteInSafari() {
-        guard active.provisionalNavigation == nil,
-              let site = Passkeys.safariSite(active.view?.url, isPrivate: active.isPrivate) else {
-            showPasskeyMessage("일반 탭에서 HTTPS 사이트를 연 뒤 선택하세요.")
-            return
-        }
-        guard let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") else {
-            showPasskeyMessage("이 맥에서 Safari를 찾을 수 없습니다.")
-            return
-        }
-        Task {
-            do {
-                _ = try await NSWorkspace.shared.open([site], withApplicationAt: safari, configuration: .init())
-            } catch { showPasskeyMessage("Safari에서 사이트를 열 수 없습니다. " + error.localizedDescription) }
-        }
     }
     @objc func goBack() { active.view?.goBack() }
     @objc func goForward() { active.view?.goForward() }

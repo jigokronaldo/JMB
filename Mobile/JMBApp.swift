@@ -1,6 +1,5 @@
 import SwiftUI
 import WebKit
-import SafariServices
 
 private extension AppearanceMode {
     var colorScheme: ColorScheme? {
@@ -74,17 +73,27 @@ private struct Surface: UIViewRepresentable {
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
 
-private struct SearchSurface: ViewModifier {
+private struct HomeCoast: View {
     @Environment(\.colorScheme) private var scheme
+    var body: some View {
+        Canvas { context, size in
+            context.withCGContext { CoastArtwork.draw(in: $0, size: size, dark: scheme == .dark) }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+private struct SearchSurface: ViewModifier {
     let focused: Bool
+    var prominent = false
 
     func body(content: Content) -> some View {
-        let fill = scheme == .dark ? Color(red: 0.16, green: 0.18, blue: 0.18) : Color(red: 0.97, green: 0.98, blue: 0.97)
-        let border = focused ? Color(uiColor: .systemTeal) : Color.primary.opacity(0.27)
+        let shape = RoundedRectangle(cornerRadius: prominent ? 18 : 11, style: .continuous)
         content
             .padding(.horizontal, 12)
-            .background(fill, in: Capsule())
-            .overlay { Capsule().strokeBorder(border, lineWidth: focused ? 1.5 : 1).allowsHitTesting(false) }
+            .background(BrowserTint.input.swiftUIColor, in: shape)
+            .overlay { shape.strokeBorder(focused ? BrowserTint.accent.swiftUIColor : BrowserTint.edge.swiftUIColor,
+                                          lineWidth: focused ? 2 : 1).allowsHitTesting(false) }
     }
 }
 
@@ -93,10 +102,8 @@ private struct TabButton: View {
     let selected: Bool
     let select: () -> Void
     let close: () -> Void
-    @Environment(\.colorScheme) private var scheme
     var body: some View {
-        let accent = scheme == .dark ? Color(red: 0.43, green: 0.82, blue: 0.75) : Color(red: 0.06, green: 0.37, blue: 0.32)
-        let outline = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        let outline = RoundedRectangle(cornerRadius: 11, style: .continuous)
         HStack(spacing: 0) {
             Button(action: select) {
                 Text((tab.isPrivate ? "비공개 · " : "") + tab.title)
@@ -107,8 +114,19 @@ private struct TabButton: View {
             Button(action: close) { Image(systemName: "xmark").font(.footnote.weight(.semibold)).frame(width: 44, height: 52).contentShape(Rectangle()) }
                 .accessibilityLabel(tab.title + " 탭 닫기")
         }.foregroundStyle(.primary)
-            .background(selected ? accent.opacity(0.22) : Color.primary.opacity(0.08), in: outline)
-            .overlay { outline.strokeBorder(selected ? accent : Color.primary.opacity(0.26), lineWidth: selected ? 1.5 : 1).allowsHitTesting(false) }
+            .background(selected ? BrowserTint.selectedTab.swiftUIColor : .clear, in: outline)
+            .overlay {
+                if selected { outline.strokeBorder(BrowserTint.edge.swiftUIColor, lineWidth: 1).allowsHitTesting(false) }
+            }
+            .overlay(alignment: .topLeading) {
+                if selected {
+                    Capsule().fill(BrowserTint.accent.swiftUIColor).frame(width: 29, height: 3)
+                        .padding(.leading, 10).padding(.top, 2).allowsHitTesting(false)
+                }
+            }
+            .overlay(alignment: .trailing) {
+                if !selected { Rectangle().fill(BrowserTint.edge.swiftUIColor).frame(width: 1, height: 18).allowsHitTesting(false) }
+            }
     }
 }
 
@@ -119,16 +137,20 @@ private struct Page: View {
         ZStack {
             if let web = tab.web { Surface(web: web).id(ObjectIdentifier(web)) }
             else {
-                VStack(spacing: 12) {
-                    Image("Wave").resizable().frame(width: 62, height: 62).accessibilityHidden(true)
-                    Text("JMB").font(.largeTitle.bold())
+                HomeCoast()
+                VStack(spacing: 20) {
+                    HStack(spacing: 10) {
+                        Image("Wave").resizable().frame(width: 54, height: 54).accessibilityHidden(true)
+                        Text("JMB").font(.system(size: 52, weight: .bold, design: .serif))
+                            .foregroundStyle(BrowserTint.ink.swiftUIColor)
+                    }
                     Button(action: focus) {
                         Label("주소 또는 검색어 입력", systemImage: "magnifyingglass")
                             .font(.title3).foregroundStyle(.secondary)
                             .padding(.horizontal, 8)
-                            .frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-                            .modifier(SearchSurface(focused: false))
-                            .contentShape(Capsule())
+                            .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+                            .modifier(SearchSurface(focused: false, prominent: true))
+                            .contentShape(RoundedRectangle(cornerRadius: 18))
                     }.buttonStyle(.plain)
                         .frame(maxWidth: 640)
                         .padding(.horizontal, 20)
@@ -145,13 +167,6 @@ private struct Page: View {
     }
 }
 
-private struct PasskeySafari: UIViewControllerRepresentable, Identifiable {
-    let url: URL
-    var id: URL { url }
-    func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
-    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
-}
-
 private struct AddressBar: View {
     @ObservedObject var tab: MobileTab
     @AppStorage("searchEngine") private var engine = SearchEngine.google.rawValue
@@ -160,7 +175,6 @@ private struct AddressBar: View {
     @FocusState private var focused: Bool
     @State private var text = ""
     @State private var providerMessage = ""
-    @State private var safari: PasskeySafari?
     let newPrivate: () -> Void
     let toggle: (Pane) -> Void
     var body: some View {
@@ -190,13 +204,6 @@ private struct AddressBar: View {
                 Button("JMB 패스키 사용 설정", systemImage: "person.badge.key") {
                     Task { providerMessage = await Passkeys.requestBrowserAccess() }
                 }
-                Button("Safari에서 패스키 로그인", systemImage: "safari") {
-                    guard let site = Passkeys.safariSite(tab.web?.url, isPrivate: tab.isPrivate) else {
-                        providerMessage = "일반 탭에서 HTTPS 사이트를 연 뒤 선택하세요."
-                        return
-                    }
-                    safari = PasskeySafari(url: site)
-                }
                 Button("패스키 제공자 설정", systemImage: "key") {
                     Task { providerMessage = await Passkeys.configureProvider() }
                 }
@@ -209,8 +216,7 @@ private struct AddressBar: View {
             } label: { Image(systemName: "ellipsis.circle").frame(width: 44, height: 44) }.accessibilityLabel("브라우저 메뉴")
             Button { toggle(.gpt) } label: { Text("GPT").font(.subheadline.bold()).frame(minWidth: 44, minHeight: 44) }
                 .accessibilityLabel("GPT 사이드카")
-        }.padding(.horizontal, 4)
-            .sheet(item: $safari) { $0 }
+        }.padding(.horizontal, 4).background(BrowserTint.chrome.swiftUIColor)
             .alert("패스키", isPresented: Binding(get: { !providerMessage.isEmpty }, set: { if !$0 { providerMessage = "" } })) {
                 Button("확인") { providerMessage = "" }
             } message: { Text(providerMessage) }
@@ -273,7 +279,7 @@ struct BrowserWindow: View {
                     }
                     Button { browser.add(); editAddress = true } label: { Image(systemName: "plus").frame(width: 44, height: 44) }
                         .keyboardShortcut("t").accessibilityLabel("새 탭 추가").accessibilityIdentifier("addTab")
-                }.padding(.horizontal, 4)
+                }.padding(.horizontal, 4).background(BrowserTint.chrome.swiftUIColor)
             }
             .sheet(item: $compactPane, onDismiss: { if compactPane != .gpt && !panes.contains(.gpt) { browser.closeQuestion() } }) { pane in
                 panel(pane)
@@ -297,7 +303,7 @@ struct BrowserWindow: View {
                 }.opacity(0).accessibilityHidden(true).allowsHitTesting(false)
             }
         }
-        .tint(Color(uiColor: .systemTeal))
+        .tint(BrowserTint.accent.swiftUIColor)
         .preferredColorScheme(appearance.colorScheme)
         .onOpenURL { if BrowsingActivity.isWeb($0) { browser.resume($0) } }
         .onContinueUserActivity(BrowsingActivity.type) { if let url = BrowsingActivity.receivedURL($0) { browser.resume(url) } }
