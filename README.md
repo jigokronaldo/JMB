@@ -86,4 +86,12 @@ Handoff는 현재 웹페이지의 주소를 다른 JMB에서 이어 엽니다. �
 
 일반 탭과 두 채팅 패널에는 WebKit의 웹페이지 잠금 모드를 적용합니다. Apple에 따르면 이 모드는 JavaScript JIT와 일부 고급 웹 기능을 제한합니다. 기본 추적 방지는 Google Analytics, DoubleClick, Google Syndication, ScorecardResearch, Hotjar, Microsoft Clarity, Segment의 지정된 도메인에서 들어오는 제3자 요청에 적용됩니다. WebKit의 사기 사이트 경고와 알려진 호스트의 HTTPS 승격을 사용하고, macOS 15.2 및 iOS 18.2 이상에서는 HTTP로 돌아가기 전에 WebKit 경고를 표시합니다.
 
-**패스키 제공자 설정**은 시스템의 자동 완성 설정을 엽니다. 사용하던 암호 관리자를 선택하면 운영체제가 제공하는 패스키 인증 경로를 이용할 수 있습니다. 브라우저 전용 저장소 사이의 키 이전은 원래 제공자의 내보내기·이전 지원에 따릅니다. 임의 사이트의 브라우저 패스키 기능은 플랫폼별 권한과 적절한 개발 팀 서명이 필요합니다. [Apple 브라우저 패스키 문서](https://developer.apple.com/documentation/authenticationservices/passkey-use-in-web-browsers)
+### 패스키
+
+맥에서는 **이동**, iPhone·iPad에서는 **브라우저 메뉴(…)**에 패스키 항목이 있습니다.
+
+- **JMB 패스키 사용 설정**은 현재 설치본의 지원 여부를 표시합니다. 브라우저 권한이 포함된 빌드에서는 시스템에 사용자 허용을 요청합니다. 허용 후 사이트의 로그인이나 계정 보안 화면에서 패스키를 선택하면 WebKit이 등록과 인증을 처리합니다. [Apple 브라우저 패스키 안내](https://developer.apple.com/documentation/authenticationservices/passkey-use-in-web-browsers)
+- **Safari에서 패스키 로그인**은 일반 탭의 HTTPS 사이트 첫 화면을 맥의 Safari 또는 모바일의 Safari 보기에서 엽니다. 로그인과 등록은 그 화면에서 진행되며 JMB 탭은 별도의 세션을 사용합니다.
+- **패스키 제공자 설정**에서 기존 패스키를 보관한 암호 관리자를 선택할 수 있습니다.
+
+`build.sh`로 만든 맥 설치본에서는 Safari 경로를 사용할 수 있습니다. JMB 탭 안에서 여러 사이트의 패스키를 쓰려면 macOS는 브라우저 패스키 권한, iOS·iPadOS는 기본 브라우저 권한을 승인받은 App ID와 프로비저닝 프로파일이 필요합니다. 해당 팀과 App ID를 Xcode 대상에 지정하고 기기용 `xcodebuild` 명령에 `-xcconfig Resources/BrowserPasskeys.xcconfig`를 추가하세요. [macOS 권한 신청](https://developer.apple.com/contact/request/macos-browsers-passkeys/) · [iOS·iPadOS 브라우저 권한](https://developer.apple.com/documentation/xcode/preparing-your-app-to-be-the-default-browser)

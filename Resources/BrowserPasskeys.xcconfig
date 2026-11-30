@@ -1,0 +1,4 @@
+// Use with the Apple-approved App ID and provisioning profile for each target.
+CODE_SIGN_ENTITLEMENTS[sdk=macosx*] = Resources/BrowserPasskeys.entitlements
+CODE_SIGN_ENTITLEMENTS[sdk=iphoneos*] = Mobile/BrowserPasskeys.entitlements
+SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphoneos*] = $(inherited) JMB_BROWSER_PASSKEYS

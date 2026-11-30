@@ -370,13 +370,33 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
     @objc func nextTab() { select((current+1) % tabs.count) }
     @objc func previousTab() { select((current+tabs.count-1) % tabs.count) }
     @objc func focusAddress() { window.makeKeyAndOrderFront(nil); window.makeFirstResponder(address); address.selectText(nil) }
+    private func showPasskeyMessage(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = "패스키"
+        alert.informativeText = message
+        alert.addButton(withTitle: "확인")
+        alert.beginSheetModal(for: window, completionHandler: nil)
+    }
     @objc func configurePasskeys() {
+        Task { showPasskeyMessage(await Passkeys.configureProvider()) }
+    }
+    @objc func enablePasskeys() {
+        Task { showPasskeyMessage(await Passkeys.requestBrowserAccess()) }
+    }
+    @objc func openPasskeySiteInSafari() {
+        guard active.provisionalNavigation == nil,
+              let site = Passkeys.safariSite(active.view?.url, isPrivate: active.isPrivate) else {
+            showPasskeyMessage("일반 탭에서 HTTPS 사이트를 연 뒤 선택하세요.")
+            return
+        }
+        guard let safari = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Safari") else {
+            showPasskeyMessage("이 맥에서 Safari를 찾을 수 없습니다.")
+            return
+        }
         Task {
-            let message = await Passkeys.configureProvider()
-            let alert = NSAlert()
-            alert.messageText = "패스키 제공자"
-            alert.informativeText = message
-            _ = await alert.beginSheetModal(for: window)
+            do {
+                _ = try await NSWorkspace.shared.open([site], withApplicationAt: safari, configuration: .init())
+            } catch { showPasskeyMessage("Safari에서 사이트를 열 수 없습니다. " + error.localizedDescription) }
         }
     }
     @objc func goBack() { active.view?.goBack() }

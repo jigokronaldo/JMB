@@ -40,6 +40,8 @@ final class Application: NSObject, NSApplicationDelegate {
         command(nav,"뒤로",#selector(Browser.goBack),"[",b)
         command(nav,"앞으로",#selector(Browser.goForward),"]",b)
         command(nav,"새로고침",#selector(Browser.refresh),"r",b)
+        command(nav,"JMB 패스키 사용 설정",#selector(Browser.enablePasskeys),"",b)
+        command(nav,"Safari에서 패스키 로그인",#selector(Browser.openPasskeySiteInSafari),"",b)
         command(nav,"패스키 제공자 설정",#selector(Browser.configurePasskeys),"",b)
         let engines = submenu("검색")
         for engine in SearchEngine.allCases {

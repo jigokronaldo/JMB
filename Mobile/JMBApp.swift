@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import SafariServices
 
 private extension AppearanceMode {
     var colorScheme: ColorScheme? {
@@ -144,6 +145,13 @@ private struct Page: View {
     }
 }
 
+private struct PasskeySafari: UIViewControllerRepresentable, Identifiable {
+    let url: URL
+    var id: URL { url }
+    func makeUIViewController(context: Context) -> SFSafariViewController { SFSafariViewController(url: url) }
+    func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
+}
+
 private struct AddressBar: View {
     @ObservedObject var tab: MobileTab
     @AppStorage("searchEngine") private var engine = SearchEngine.google.rawValue
@@ -152,6 +160,7 @@ private struct AddressBar: View {
     @FocusState private var focused: Bool
     @State private var text = ""
     @State private var providerMessage = ""
+    @State private var safari: PasskeySafari?
     let newPrivate: () -> Void
     let toggle: (Pane) -> Void
     var body: some View {
@@ -178,6 +187,16 @@ private struct AddressBar: View {
                 if let url = BrowsingActivity.shareable(tab.url) { ShareLink(item: url) { Label("공유", systemImage: "square.and.arrow.up") } }
                 Button("Instagram DM", systemImage: "bubble.left") { toggle(.direct) }
                 Button("Discord", systemImage: "bubble.left.and.bubble.right") { toggle(.discord) }
+                Button("JMB 패스키 사용 설정", systemImage: "person.badge.key") {
+                    Task { providerMessage = await Passkeys.requestBrowserAccess() }
+                }
+                Button("Safari에서 패스키 로그인", systemImage: "safari") {
+                    guard let site = Passkeys.safariSite(tab.web?.url, isPrivate: tab.isPrivate) else {
+                        providerMessage = "일반 탭에서 HTTPS 사이트를 연 뒤 선택하세요."
+                        return
+                    }
+                    safari = PasskeySafari(url: site)
+                }
                 Button("패스키 제공자 설정", systemImage: "key") {
                     Task { providerMessage = await Passkeys.configureProvider() }
                 }
@@ -191,7 +210,8 @@ private struct AddressBar: View {
             Button { toggle(.gpt) } label: { Text("GPT").font(.subheadline.bold()).frame(minWidth: 44, minHeight: 44) }
                 .accessibilityLabel("GPT 사이드카")
         }.padding(.horizontal, 4)
-            .alert("패스키 자동 완성", isPresented: Binding(get: { !providerMessage.isEmpty }, set: { if !$0 { providerMessage = "" } })) {
+            .sheet(item: $safari) { $0 }
+            .alert("패스키", isPresented: Binding(get: { !providerMessage.isEmpty }, set: { if !$0 { providerMessage = "" } })) {
                 Button("확인") { providerMessage = "" }
             } message: { Text(providerMessage) }
             .onAppear { text = tab.url?.absoluteString ?? ""; focused = edit }
