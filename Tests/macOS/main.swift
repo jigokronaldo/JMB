@@ -2,6 +2,25 @@ import AppKit
 import WebKit
 MainActor.assumeIsolated {
     _ = NSApplication.shared
+    let domain = "local.jmb.launch-test." + UUID().uuidString
+    let prefs = UserDefaults(suiteName: domain)!
+    defer { prefs.removePersistentDomain(forName: domain) }
+    let urls = ["https://example.invalid/", "https://www.google.com/search?q=fixture"]
+    prefs.set(urls.map { ["url": $0, "title": "fixture"] }, forKey: "tabs")
+    prefs.set(1, forKey: "active")
+    let browser = Browser(defaults: prefs)
+    precondition(browser.startPage != nil && browser.active.url == nil)
+    precondition(browser.tabs.compactMap { $0.url?.absoluteString } == urls)
+    precondition(browser.tabs.allSatisfy { $0.view == nil })
+    browser.persist()
+    prefs.set(2, forKey: "active")
+    let reopened = Browser(defaults: prefs)
+    precondition(reopened.startPage != nil && reopened.tabs.count == 3 && reopened.active.url == nil)
+    print("PASS cold launch shows native JMB Home, keeps saved tabs unloaded and reuses Home")
+}
+
+MainActor.assumeIsolated {
+    _ = NSApplication.shared
     let domain = "local.jmb.fixture." + UUID().uuidString
     let prefs = UserDefaults(suiteName: domain)!
     defer { prefs.removePersistentDomain(forName: domain) }

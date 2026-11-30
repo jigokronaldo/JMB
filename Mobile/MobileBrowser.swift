@@ -219,14 +219,21 @@ final class MobileBrowser: ObservableObject {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let saved = defaults.data(forKey: "mobileSession").flatMap { try? JSONDecoder().decode(Session.self, from: $0) }
-        let initial = saved?.tabs.isEmpty == false ? saved!.tabs : [SavedTab()]
-        selected = initial.contains { $0.id == saved?.selected } ? saved!.selected : initial[0].id
         var needsMigration = saved == nil && defaults.object(forKey: "mobileSession") != nil
-        tabs = initial.map { record in
+        var restored = (saved?.tabs ?? []).map { record in
             let sanitized = record.sanitized
             if record != sanitized { needsMigration = true }
             return MobileTab(sanitized)
         }
+        if let home = restored.first(where: { $0.id == saved?.selected && $0.url == nil }) ??
+            restored.first(where: { $0.url == nil }) {
+            selected = home.id
+        } else {
+            let home = MobileTab()
+            restored.insert(home, at: 0)
+            selected = home.id
+        }
+        tabs = restored
         for tab in tabs { wire(tab) }
         if needsMigration { save() }
         select(active)

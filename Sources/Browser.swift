@@ -157,8 +157,15 @@ final class Browser: NSObject, NSWindowDelegate, WKNavigationDelegate, WKUIDeleg
             if item["url"] != (page.url?.absoluteString ?? "") || item["title"] != page.title { needsMigration = true }
             return Tab(url: page.url, title: page.title)
         }
-        if tabs.isEmpty { tabs = [Tab()] }
-        current = max(0,min(defaults.integer(forKey:"active"),tabs.count-1))
+        let last = defaults.integer(forKey: "active")
+        if tabs.indices.contains(last), tabs[last].url == nil {
+            current = last
+        } else if let home = tabs.firstIndex(where: { $0.url == nil }) {
+            current = home
+        } else {
+            tabs.insert(Tab(), at: 0)
+            current = 0
+        }
         if needsMigration { persist() }
     }
     func persist() {

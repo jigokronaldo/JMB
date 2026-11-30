@@ -5,6 +5,17 @@ import Foundation
         let prefs = UserDefaults(suiteName: domain)!
         defer { prefs.removePersistentDomain(forName: domain) }
         let empty = UUID(), second = UUID()
+        let searchURL = "https://www.google.com/search?q=fixture"
+        let searchTabs = [["id": second.uuidString, "url": searchURL, "title": "fixture"]]
+        prefs.set(try JSONSerialization.data(withJSONObject: ["tabs": searchTabs, "selected": second.uuidString]), forKey: "mobileSession")
+        let launch = MobileBrowser(defaults: prefs)
+        precondition(launch.active.url == nil && launch.tabs.count == 2)
+        precondition(launch.tabs[1].url?.absoluteString == searchURL && launch.tabs[1].id == second)
+        precondition(launch.tabs.allSatisfy { $0.web == nil })
+        launch.save()
+        let reopened = MobileBrowser(defaults: prefs)
+        precondition(reopened.selected == launch.selected && reopened.tabs.count == 2 && reopened.active.url == nil)
+        print("PASS mobile cold launch shows JMB Home and reuses it without loading restored pages")
         let raw = "https://fixtureUser:fixture%40Password@example.invalid:8081/a%2Fb?q=a%26b#section"
         let expected = "https://example.invalid:8081/a%2Fb?q=a%26b#section"
         let rows = [["id": empty.uuidString, "title": "새 탭"], ["id": second.uuidString, "url": raw, "title": raw]]
