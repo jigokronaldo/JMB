@@ -8,8 +8,8 @@
 <key>CFBundleIconFile</key><string>JMB.icns</string>
 <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.7.1</string>
-<key>CFBundleVersion</key><string>22</string>
+<key>CFBundleShortVersionString</key><string>1.0.0</string>
+<key>CFBundleVersion</key><string>23</string>
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>JMB Web</string><key>CFBundleTypeRole</key><string>Viewer</string><key>CFBundleURLSchemes</key><array><string>https</string><string>http</string></array></dict></array>
 <key>NSUserActivityTypes</key><array><string>local.jmb.browser.view-page</string></array>

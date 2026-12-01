@@ -59,14 +59,19 @@ MainActor.assumeIsolated {
     let domain = "local.jmb.football-test." + UUID().uuidString
     let prefs = UserDefaults(suiteName: domain)!
     defer { prefs.removePersistentDomain(forName: domain) }
+    @MainActor func openHomeSettings(_ browser: Browser) {
+        browser.openSettings()
+        let home = descendants(browser.page).compactMap { $0 as? NSButton }.first { $0.title == "홈 화면" }!
+        precondition(home.sendAction(home.action, to: home.target))
+    }
     let browser = Browser(defaults: prefs)
     precondition(!descendants(browser.page).contains { $0 is WKWebView })
-    browser.openSettings()
+    openHomeSettings(browser)
     precondition(descendants(browser.page).compactMap { $0 as? NSButton }.contains { $0.title == "응원 팀 선택" })
     browser.closeTab()
     prefs.set("fc-seoul", forKey: FootballScores.preference)
     @MainActor func toggle(_ browser: Browser, to state: NSControl.StateValue) {
-        browser.openSettings()
+        openHomeSettings(browser)
         let control = descendants(browser.page).compactMap { $0 as? NSSwitch }.first!
         precondition(control.state != state)
         control.state = state
@@ -86,7 +91,7 @@ MainActor.assumeIsolated {
     reopened.addPrivateTab()
     precondition(!descendants(reopened.page).contains { $0 is WKWebView })
     reopened.closeTab()
-    reopened.openSettings()
+    openHomeSettings(reopened)
     let actions = descendants(reopened.page).compactMap { $0 as? NSButton }
     precondition(actions.contains { $0.title == "팀 변경" })
     let remove = actions.first { $0.title == "응원 해제" }!
@@ -228,4 +233,54 @@ MainActor.assumeIsolated {
     while released != nil && Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.02)) }
     precondition(released == nil)
     print("PASS Discord navigation policy, profile isolation, private link handling, GPT coexistence and web view release")
+}
+MainActor.assumeIsolated {
+    let suite = "local.jmb.navigation-order." + UUID().uuidString
+    let defaults = UserDefaults(suiteName:suite)!
+    defer { defaults.removePersistentDomain(forName:suite) }
+    let browser = Browser(defaults:defaults)
+    let view = WKWebView()
+    browser.active.view = view
+    let old = view.loadHTMLString("<title>first</title>",baseURL:nil)!
+    let new = view.loadHTMLString("<title>second</title>",baseURL:nil)!
+    browser.webView(view,didStartProvisionalNavigation:old)
+    browser.webView(view,didStartProvisionalNavigation:new)
+    browser.webView(view,didFailProvisionalNavigation:old,withError:URLError(.timedOut))
+    precondition(browser.active.provisionalNavigation === new && browser.active.error == nil)
+    browser.webView(view,didCommit:new)
+    browser.webView(view,didFail:old,withError:URLError(.timedOut))
+    precondition(browser.active.provisionalNavigation == nil && browser.active.error == nil)
+    browser.webView(view,didFail:new,withError:URLError(.timedOut))
+    precondition(browser.active.error != nil)
+    print("PASS superseded navigation cannot replace the current search with a stale error")
+}
+
+do {
+    for engine in SearchEngine.allCases {
+        for query in ["오늘 서울 날씨", "C++ & Swift", "100% café?", "日本語 ⚽ #1", "a=b;c/d", "%2B", "a\u{00A0}b"] {
+            let url = engine.search(query)
+            let fallback = SearchEngine.alternative(for: url)!
+            precondition(fallback.query == query && fallback.engine != engine)
+            let components = URLComponents(url:url,resolvingAgainstBaseURL:false)!
+            if engine == .google {
+                precondition(components.queryItems?.contains(.init(name:"hl",value:"ko")) == true)
+                precondition(components.queryItems?.contains(.init(name:"gl",value:"hk")) == true)
+            }
+        }
+    }
+    for (text, host) in [(" Example.org/news?q=a%2Bb ", "example.org"), ("localhost:8080/a", "localhost"),
+                         ("LOCALHOST/a", "localhost"), ("[::1]:8080", "::1"), ("HTTP://EXAMPLE.COM/a", "example.com")] {
+        precondition(BrowsingActivity.destination(text)?.host?.lowercased() == host)
+    }
+    for text in ["도움말", "www.example.com 알아보기", "C++ 자료", "hello", "a.b\u{2003}c"] {
+        precondition(BrowsingActivity.destination(text) == SearchEngine.google.search(text))
+    }
+    precondition(BrowsingActivity.destination(" \n\t") == nil)
+    for address in ["https://www.google.com.evil.invalid/search?q=x", "http://www.google.com/search?q=x",
+                    "https://someone@www.google.com/search?q=x", "https://www.google.com:444/search?q=x",
+                    "https://www.google.com/search?q=%20", "https://duckduckgo.com/path?q=x"] {
+        precondition(SearchEngine.alternative(for: URL(string:address)) == nil)
+    }
+    precondition(SearchEngine.alternative(for:BrowsingActivity.destination("https://www.google.com/search?%71=C%2B%2B+자료"))?.query == "C++ 자료")
+    print("PASS search routes, locales, reserved characters, direct addresses and fallback boundaries")
 }

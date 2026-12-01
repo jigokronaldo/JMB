@@ -12,7 +12,7 @@ swiftc -swift-version 5 "${sources[@]}" Tests/macOS/main.swift -o "$stage/mac-pr
 sdk=$(xcrun --sdk macosx --show-sdk-path)
 swiftc -parse-as-library -swift-version 5 -target "$(uname -m)-apple-ios17.0-macabi" -sdk "$sdk" \
     -Fsystem "$sdk/System/iOSSupport/System/Library/Frameworks" -I "$sdk/System/iOSSupport/usr/include" \
-    Mobile/{Sidecars,MobileBrowser}.swift Sources/{CoastArtwork,BrowsingActivity,RelayClient,SearchEngine,WebPrivacy,ChatSidecar}.swift \
+    Mobile/{Sidecars,MobileBrowser}.swift Sources/{CoastArtwork,SettingsCategory,AppearanceMode,BrowsingActivity,RelayClient,SearchEngine,WebPrivacy,ChatSidecar}.swift \
     Tests/mobile/SessionPrivacy.swift -o "$stage/mobile-privacy"
 "$stage/mobile-privacy"
 swiftc -parse-as-library Sources/RelayClient.swift Tests/RelayEndpoint.swift -o "$stage/relay-endpoint"

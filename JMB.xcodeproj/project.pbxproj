@@ -5,6 +5,40 @@
 	};
 	"objectVersion" = 56;
 	"objects" = {
+		"C8B415C645A77F29218F80C6" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Mobile/BrowserSettings.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"D18CA88E253124D0D2219205" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "C8B415C645A77F29218F80C6";
+		};
+		"7A2626A3E76009CE372E0D46" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/BrowserSettingsView.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"93F59D0B2DCA0A7A45AA2DE1" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "7A2626A3E76009CE372E0D46";
+		};
+		"A3ED48643DF32D10F620B2CF" = {
+			"isa" = "PBXFileReference";
+			"lastKnownFileType" = "sourcecode.swift";
+			"path" = "Sources/SettingsCategory.swift";
+			"sourceTree" = "SOURCE_ROOT";
+		};
+		"CF950DCEEB0A1CF89C47304E" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A3ED48643DF32D10F620B2CF";
+		};
+		"32C157A8A0BAFE160CD407FA" = {
+			"isa" = "PBXBuildFile";
+			"fileRef" = "A3ED48643DF32D10F620B2CF";
+		};
 		"AE0380B051ED74601B089B13" = {
 			"isa" = "PBXBuildFile";
 			"fileRef" = "3C97C83251068484FF520ED1";
@@ -222,6 +256,8 @@
 			"isa" = "PBXSourcesBuildPhase";
 			"buildActionMask" = 2147483647;
 			"files" = (
+				"D18CA88E253124D0D2219205",
+				"32C157A8A0BAFE160CD407FA",
 				"F302797AA6F24D3C91CE9643",
 				"7647DF425D50A00C5782975D",
 				"3F391F4CA25CBD3621422051",
@@ -264,8 +300,8 @@
 				"INFOPLIST_FILE" = "Mobile/Info.plist";
 				"CODE_SIGN_STYLE" = "Automatic";
 				"SDKROOT" = "iphoneos";
-				"MARKETING_VERSION" = "0.7.1";
-				"CURRENT_PROJECT_VERSION" = "22";
+				"MARKETING_VERSION" = "1.0.0";
+				"CURRENT_PROJECT_VERSION" = "23";
 				"TARGETED_DEVICE_FAMILY" = "1,2";
 				"IPHONEOS_DEPLOYMENT_TARGET" = "17.0";
 				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
@@ -282,8 +318,8 @@
 				"INFOPLIST_FILE" = "Mobile/Info.plist";
 				"CODE_SIGN_STYLE" = "Automatic";
 				"SDKROOT" = "iphoneos";
-				"MARKETING_VERSION" = "0.7.1";
-				"CURRENT_PROJECT_VERSION" = "22";
+				"MARKETING_VERSION" = "1.0.0";
+				"CURRENT_PROJECT_VERSION" = "23";
 				"TARGETED_DEVICE_FAMILY" = "1,2";
 				"IPHONEOS_DEPLOYMENT_TARGET" = "17.0";
 				"SUPPORTED_PLATFORMS" = "iphoneos iphonesimulator";
@@ -389,6 +425,8 @@
 			"isa" = "PBXSourcesBuildPhase";
 			"buildActionMask" = 2147483647;
 			"files" = (
+				"93F59D0B2DCA0A7A45AA2DE1",
+				"CF950DCEEB0A1CF89C47304E",
 				"4B69623E46960E823EE29D76",
 				"79B2E92F4AAB93F48CB24727",
 				"6BF8D47BF734F71FC4277659",
@@ -441,8 +479,8 @@
 				"INFOPLIST_FILE" = "Resources/Info.plist";
 				"CODE_SIGN_STYLE" = "Automatic";
 				"SDKROOT" = "macosx";
-				"MARKETING_VERSION" = "0.7.1";
-				"CURRENT_PROJECT_VERSION" = "22";
+				"MARKETING_VERSION" = "1.0.0";
+				"CURRENT_PROJECT_VERSION" = "23";
 				"MACOSX_DEPLOYMENT_TARGET" = "13.0";
 				"SUPPORTED_PLATFORMS" = "macosx";
 			};
@@ -456,8 +494,8 @@
 				"INFOPLIST_FILE" = "Resources/Info.plist";
 				"CODE_SIGN_STYLE" = "Automatic";
 				"SDKROOT" = "macosx";
-				"MARKETING_VERSION" = "0.7.1";
-				"CURRENT_PROJECT_VERSION" = "22";
+				"MARKETING_VERSION" = "1.0.0";
+				"CURRENT_PROJECT_VERSION" = "23";
 				"MACOSX_DEPLOYMENT_TARGET" = "13.0";
 				"SUPPORTED_PLATFORMS" = "macosx";
 			};
@@ -501,6 +539,8 @@
 		"F3C33219A52B36D81EF49511" = {
 			"isa" = "PBXGroup";
 			"children" = (
+				"7A2626A3E76009CE372E0D46",
+				"A3ED48643DF32D10F620B2CF",
 				"A4BB49BDE62BD4FC917E1238",
 				"A1177B9BA5F4E8209E4CC134",
 				"4F37B319CF58248C1F7A5038",
@@ -524,6 +564,7 @@
 		"4118743F64ED1D8852092C57" = {
 			"isa" = "PBXGroup";
 			"children" = (
+				"C8B415C645A77F29218F80C6",
 				"D06A08E7F2E69EFDD41A72E1",
 				"00E5BD9950930DB2ACCEDC82",
 				"33CD62AB43364C7111D95147",

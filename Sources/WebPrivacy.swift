@@ -60,6 +60,7 @@ enum WebPrivacy {
 enum TrackerRules {
     private static let identifier = "JMBTrackers-v1"
     private static var compilation: Task<WKContentRuleList?, Never>?
+    private static var readyList: WKContentRuleList?
     private static let source = #"""
     [
       {"trigger":{"url-filter":"^https?://([^/]+\\.)?doubleclick\\.net[:/]","load-type":["third-party"]},"action":{"type":"block"}},
@@ -74,6 +75,7 @@ enum TrackerRules {
     """#
 
     static func compiled() async -> WKContentRuleList? {
+        if let readyList { return readyList }
         if let compilation { return await compilation.value }
         let task = Task { @MainActor () -> WKContentRuleList? in
             guard let store = WKContentRuleListStore.default() else { return nil }
@@ -82,7 +84,8 @@ enum TrackerRules {
         }
         compilation = task
         let result = await task.value
-        if result == nil { compilation = nil }
+        readyList = result
+        compilation = nil
         return result
     }
 
@@ -91,6 +94,12 @@ enum TrackerRules {
     static func allowLoad(_ view: WKWebView, decision: @escaping (WKNavigationActionPolicy) -> Void) {
         let controller = view.configuration.userContentController
         if installed.contains(controller) { decision(.allow); return }
+        if let readyList {
+            controller.add(readyList)
+            installed.add(controller)
+            decision(.allow)
+            return
+        }
         Task {
             guard let list = await compiled() else { decision(.cancel); return }
             if !installed.contains(controller) { controller.add(list); installed.add(controller) }

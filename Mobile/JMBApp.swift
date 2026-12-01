@@ -130,70 +130,7 @@ private struct TabButton: View {
     }
 }
 
-private struct BrowserSettings: View {
-    let isPrivate: Bool
-    let navigate: (URL) -> Void
-    @AppStorage(FootballScores.preference) private var favorite = ""
-    @AppStorage(FootballScores.namePreference) private var favoriteName = ""
-    @State private var choosing = false
-    @AppStorage(FootballScores.enabledPreference) private var showsFootballScores = true
-    @AppStorage("searchEngine") private var engine = SearchEngine.google.rawValue
-    @AppStorage(AppearanceMode.defaultsKey) private var appearance: AppearanceMode = .system
-    @State private var message = ""
-
-    var body: some View {
-        Form {
-            Section {
-                Picker("화면 모드", selection: $appearance) {
-                    ForEach(AppearanceMode.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                Picker("검색 엔진", selection: $engine) {
-                    ForEach(SearchEngine.allCases, id: \.rawValue) { Text($0.rawValue).tag($0.rawValue) }
-                }
-                HStack {
-                    Text("홈에 축구 점수 표시")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .onTapGesture { showsFootballScores.toggle() }
-                        .accessibilityHidden(true)
-                    Toggle("홈에 축구 점수 표시", isOn: $showsFootballScores)
-                        .labelsHidden().fixedSize()
-                }
-            } header: { Text("브라우저 설정").font(.title.bold()).foregroundStyle(BrowserTint.ink.swiftUIColor) }
-            if !isPrivate {
-                Section("응원 팀") {
-                    if !favorite.isEmpty {
-                        Text(FootballScores.displayName(slug: favorite, savedName: favoriteName))
-                    }
-                    Button(choosing ? "취소" : (favorite.isEmpty ? "응원 팀 선택" : "팀 변경")) { choosing.toggle() }
-                        .disabled(!showsFootballScores)
-                    if choosing && showsFootballScores {
-                        ScoresWebView(isPicker: true, selected: { choosing = false }, navigate: navigate)
-                            .frame(height: 76).listRowInsets(EdgeInsets())
-                    }
-                    if !favorite.isEmpty {
-                        Button("응원 해제") {
-                            choosing = false
-                            FootballScores.clear()
-                        }
-                    }
-                }
-            }
-            Section("패스키") {
-                Button("JMB 패스키 사용 설정") { Task { message = await Passkeys.requestBrowserAccess() } }
-                Button("패스키 제공자 설정") { Task { message = await Passkeys.configureProvider() } }
-            }
-        }
-        .onChange(of: showsFootballScores) { if !showsFootballScores { choosing = false } }
-        .pickerStyle(.menu)
-        .scrollContentBackground(.hidden).background(BrowserTint.chrome.swiftUIColor)
-        .alert("패스키", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
-            Button("확인") { message = "" }
-        } message: { Text(message) }
-    }
-}
-
-private struct ScoresWebView: UIViewRepresentable {
+struct ScoresWebView: UIViewRepresentable {
     var isPicker = false
     var selected: () -> Void = {}
     let navigate: (URL) -> Void
@@ -211,7 +148,7 @@ private struct Page: View {
     let openSettings: () -> Void
     var body: some View {
         ZStack {
-            if tab.isSettings { BrowserSettings(isPrivate: tab.isPrivate) { [weak tab] in tab?.visit($0) } }
+            if tab.isSettings { BrowserSettings(isPrivate: tab.isPrivate, category: $tab.settingsCategory) { [weak tab] in tab?.visit($0) } }
             else if let web = tab.web { Surface(web: web).id(ObjectIdentifier(web)) }
             else {
                 HomeCoast().overlay(alignment: .bottomTrailing) {

@@ -70,12 +70,39 @@ enum BrowsingActivity {
         return (url, title)
     }
 
+    private static let addressSuffixCharacters = CharacterSet.urlPathAllowed.union(.urlQueryAllowed)
+        .union(.urlFragmentAllowed).union(CharacterSet(charactersIn: "%#"))
+
+    private static func addressURL(_ input: String) -> URL? {
+        guard let url = URL(string:input) else { return nil }
+        // Foundation may escape an existing %2B again when a pasted path or query also contains raw Unicode.
+        guard input.utf8.contains(UInt8(ascii: "%")), url.absoluteString.contains("%25"),
+              let scheme = input.range(of:"://"),
+              let start = input[scheme.upperBound...].firstIndex(where: { "/?#".contains($0) }) else { return url }
+        let suffix = String(input[start...])
+        guard suffix.rangeOfCharacter(from:addressSuffixCharacters.inverted) != nil,
+              let encoded = suffix.addingPercentEncoding(withAllowedCharacters:addressSuffixCharacters) else { return url }
+        let repaired = encoded.replacingOccurrences(of:"%(?![0-9A-Fa-f]{2})",with:"%25",options:.regularExpression)
+        return URL(string:String(input[..<start]) + repaired) ?? url
+    }
+
     static func destination(_ text: String, using engine: SearchEngine = .google) -> URL? {
-        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !value.isEmpty else { return nil }
-        if let url = URL(string: value), isWeb(url) { return url }
-        if !value.contains(where: { $0.isWhitespace }), let url = URL(string: "https://" + value),
-           let host = url.host, host.contains(".") || host == "localhost" || host.contains(":") { return url }
+        let whitespace = CharacterSet.whitespacesAndNewlines
+        let scalars = text.unicodeScalars
+        guard let first = scalars.first, let last = scalars.last else { return nil }
+        let value = whitespace.contains(first) || whitespace.contains(last)
+            ? text.trimmingCharacters(in: whitespace) : text
+        guard let firstByte = value.utf8.first else { return nil }
+        // Only HTTP(S) schemes can open directly. Avoid a URL parse for every ordinary query.
+        if firstByte == UInt8(ascii: "h") || firstByte == UInt8(ascii: "H"), let url = addressURL(value), isWeb(url) { return url }
+        let bytes = value.utf8
+        let startsWithL = firstByte == UInt8(ascii: "l") || firstByte == UInt8(ascii: "L")
+        if bytes.contains(UInt8(ascii: ".")) || bytes.contains(UInt8(ascii: ":")) ||
+            (startsWithL && value.prefix(9).lowercased() == "localhost") {
+            if !value.unicodeScalars.contains(where: { $0.properties.isWhitespace }),
+               let url = addressURL("https://" + value), let host = url.host,
+               host.contains(".") || host.contains(":") || host.lowercased() == "localhost" { return url }
+        }
         return engine.search(value)
     }
 

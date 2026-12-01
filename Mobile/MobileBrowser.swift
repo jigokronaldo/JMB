@@ -22,6 +22,7 @@ final class MobileTab: NSObject, ObservableObject, Identifiable, WKNavigationDel
     let id: UUID
     let isPrivate: Bool
     @Published var isSettings = false
+    @Published var settingsCategory: SettingsCategory?
     weak var settingsOrigin: MobileTab?
     private lazy var store: WKWebsiteDataStore = isPrivate ? .nonPersistent() : .default()
     @Published var url: URL?
@@ -70,8 +71,12 @@ final class MobileTab: NSObject, ObservableObject, Identifiable, WKNavigationDel
             view.observe(\.canGoBack) { [weak self] view, _ in Task { @MainActor in self?.update(from: view) } },
             view.observe(\.canGoForward) { [weak self] view, _ in Task { @MainActor in self?.update(from: view) } }
         ]
-        if let interaction { view.interactionState = interaction; self.interaction = nil }
-        if view.url == nil { _ = view.load(URLRequest(url: url)) }
+        if let interaction {
+            view.interactionState = interaction
+            self.interaction = nil
+            if let restored = view.url, BrowsingActivity.isWeb(restored) { return }
+        }
+        view.load(URLRequest(url: url))
     }
 
     private func update(from view: WKWebView) {
@@ -86,12 +91,12 @@ final class MobileTab: NSObject, ObservableObject, Identifiable, WKNavigationDel
 
     func visit(_ value: URL) {
         guard BrowsingActivity.isWeb(value) else { return }
-        isSettings = false
-        settingsOrigin = nil
+        if isSettings { isSettings = false; settingsOrigin = nil; settingsCategory = nil }
         revision += 1
-        error = nil
-        url = value
-        title = value.host ?? "웹페이지"
+        if error != nil { error = nil }
+        if url != value { url = value }
+        let initialTitle = value.host ?? "웹페이지"
+        if title != initialTitle { title = initialTitle }
         interaction = nil
         if let web { _ = web.load(URLRequest(url: value)) } else { activate() }
         changed?()

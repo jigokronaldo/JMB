@@ -5,12 +5,15 @@ final class Tab: NSObject, WKScriptMessageHandler {
     let id = UUID()
     let isPrivate: Bool
     var isSettings = false
+    var settingsCategory = SettingsCategory.general
     weak var settingsOrigin: Tab?
     lazy var store: WKWebsiteDataStore = isPrivate ? .nonPersistent() : .default()
     var url: URL?
     var title: String = "새 탭"
+    var stripTitle: String { isPrivate ? "비공개 · " + title : title }
     var view: WKWebView?
     var documentRevision = 0
+    var latestNavigation: WKNavigation?
     var provisionalNavigation: WKNavigation?
     var state: Any?
     var dirty = false
@@ -24,6 +27,7 @@ final class Tab: NSObject, WKScriptMessageHandler {
     }
     func releaseView() {
         observers.removeAll()
+        latestNavigation = nil
         provisionalNavigation = nil
         view?.configuration.userContentController.removeScriptMessageHandler(forName: "edited", contentWorld: .defaultClient)
         view?.navigationDelegate = nil; view?.uiDelegate = nil
@@ -217,9 +221,11 @@ final class Browser: NSObject, NSWindowDelegate, NSMenuItemValidation, WKNavigat
         active.settingsOrigin = nil
         active.url = url; active.error = nil; active.failedURL = nil
         active.title = url.host ?? url.absoluteString; active.state = nil
-        if active.view == nil { displayTab() }
-        else { active.view?.load(request(for:url)); syncUI(); renderTabs() }
-        window.makeFirstResponder(active.view); scheduleSave()
+        if let view = active.view {
+            view.load(request(for:url))
+            syncUI(); updateTabTitle(active); scheduleSave()
+        } else { displayTab() }
+        window.makeFirstResponder(active.view)
     }
     private func makeView(_ t: Tab) -> WKWebView {
         let config = WKWebViewConfiguration()
@@ -233,13 +239,13 @@ final class Browser: NSObject, NSWindowDelegate, NSMenuItemValidation, WKNavigat
         v.navigationDelegate = self; v.uiDelegate = self; t.view = v
         t.observers = [v.observe(\.title,options:[.new]) { [weak self, weak t] v,_ in
             Task { @MainActor in
-                guard let self, let t, t.view === v, let title = v.title, !title.isEmpty else { return }
-                t.title = title; self.renderTabs(revealActive:t === self.active); self.scheduleSave()
+                guard let self, let t, t.view === v, let title = v.title, !title.isEmpty, title != t.title else { return }
+                t.title = title; self.updateTabTitle(t); self.scheduleSave()
                 if t === self.active { self.syncUI() }
             }
         }, v.observe(\.url,options:[.new]) { [weak self, weak t] v,_ in
             Task { @MainActor in
-                guard let self, let t, t.view === v, let url = v.url, Self.isWeb(url) else { return }
+                guard let self, let t, t.view === v, let url = v.url, Self.isWeb(url), url != t.url else { return }
                 t.url = url; self.scheduleSave()
                 if t === self.active { self.syncUI() }
             }
@@ -264,14 +270,18 @@ final class Browser: NSObject, NSWindowDelegate, NSMenuItemValidation, WKNavigat
             let existing = t.view != nil
             let v = t.view ?? makeView(t); fill(v,in:page)
             if !existing {
-                if let state = t.state { v.interactionState = state; t.state = nil }
-                if v.url == nil { v.load(request(for:url)) }
+                if let state = t.state {
+                    v.interactionState = state
+                    t.state = nil
+                    if v.url.map(Self.isWeb) != true { v.load(request(for:url)) }
+                } else { v.load(request(for:url)) }
             }
         } else if !reuseHome {
             let home = StartPage(target:self, action:#selector(enterAddress(_:)), isPrivate: t.isPrivate, defaults: defaults)
             fill(home,in:page); startPage = home; updateSearchHints()
         }
-        address.stringValue = t.url?.absoluteString ?? ""
+        let location = t.url?.absoluteString ?? ""
+        if address.stringValue != location { address.stringValue = location }
         syncUI(); renderTabs(); scheduleSave()
         trim(keep: active.url == nil ? 1 : 2)
     }
@@ -288,11 +298,15 @@ final class Browser: NSObject, NSWindowDelegate, NSMenuItemValidation, WKNavigat
             }
         }
         panel?.source = tabSource
-        if address.currentEditor() == nil { address.stringValue = t.url?.absoluteString ?? "" }
-        window.title = t.url == nil && !t.isSettings ? "JMB" : t.title + " · JMB"
+        let location = t.url?.absoluteString ?? ""
+        if address.currentEditor() == nil && address.stringValue != location { address.stringValue = location }
+        let title = t.url == nil && !t.isSettings ? "JMB" : t.title + " · JMB"
+        if window.title != title { window.title = title }
         back.isEnabled = t.view?.canGoBack ?? false; forward.isEnabled = t.view?.canGoForward ?? false
         reload.isEnabled = t.url != nil
-        notice.stringValue = t.error ?? ""; noticeBar.isHidden = t.error == nil
+        noticeBar.isHidden = t.error == nil
+        guard let error = t.error else { return }
+        notice.stringValue = error
         let action = SearchEngine.alternative(for:t.failedURL)
         retry.isHidden = false
         alternate.isHidden = action == nil
@@ -325,14 +339,10 @@ final class Browser: NSObject, NSWindowDelegate, NSMenuItemValidation, WKNavigat
         guard let title = sender.titleOfSelectedItem, let engine = SearchEngine(rawValue: title) else { return }
         searchEngine = engine
     }
-    @objc func pickSettingsAppearance(_ sender: NSPopUpButton) {
-        guard let mode = AppearanceMode.allCases.first(where: { $0.title == sender.titleOfSelectedItem }) else { return }
-        setAppearance(mode)
-    }
-    private func setAppearance(_ mode: AppearanceMode) {
+    func setAppearance(_ mode: AppearanceMode) {
         defaults.set(mode.rawValue, forKey: AppearanceMode.defaultsKey)
         NSApp.appearance = mode.appKitAppearance
-        settingsPage?.appearancePicker.selectItem(withTitle: mode.title)
+        settingsPage?.updateAppearance(mode)
     }
     @objc func chooseAppearance(_ item: NSMenuItem) {
         guard let raw = item.representedObject as? String, let mode = AppearanceMode(rawValue: raw) else { return }
@@ -382,6 +392,14 @@ final class Browser: NSObject, NSWindowDelegate, NSMenuItemValidation, WKNavigat
             }
         }
     }
+    private func updateTabTitle(_ tab: Tab) {
+        guard let item = tabItems[tab.id] else { renderTabs(); return }
+        let width = item.preferredWidth
+        let selected = tab === active
+        item.update(title:tab.stripTitle, selected:selected)
+        if width != item.preferredWidth { renderTabs(revealActive:selected) }
+        else if selected { item.scrollToVisible(item.bounds) }
+    }
     private func renderTabs(revealActive: Bool = true) {
         var x: CGFloat = 0
         for (index, tab) in tabs.enumerated() {
@@ -393,7 +411,7 @@ final class Browser: NSObject, NSWindowDelegate, NSMenuItemValidation, WKNavigat
                 tabItems[tab.id] = item
                 tabBar.addSubview(item)
             }
-            item.update(title: (tab.isPrivate ? "비공개 · " : "") + tab.title, selected: index == current)
+            item.update(title:tab.stripTitle, selected:index == current)
             let frame = NSRect(x: x, y: 2, width: item.preferredWidth, height: TabStripItem.stripHeight - 4)
             if item.frame != frame { item.frame = frame }
             x = frame.maxX + 4
@@ -458,31 +476,41 @@ final class Browser: NSObject, NSWindowDelegate, NSMenuItemValidation, WKNavigat
     @objc func refresh() {
         if let url = active.failedURL ?? active.url, active.error != nil || active.view?.url == nil { navigate(url) } else { active.view?.reload() }
     }
+    private func tab(for view: WKWebView) -> Tab? {
+        active.view === view ? active : tabs.first { $0.view === view }
+    }
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-        if let t = tabs.first(where:{ $0.view === webView }) {
-            t.documentRevision += 1
-            t.provisionalNavigation = navigation
-            syncUI()
-        }
+        guard let tab = tab(for:webView) else { return }
+        tab.documentRevision += 1
+        tab.latestNavigation = navigation
+        tab.provisionalNavigation = navigation
+        if tab === active { syncUI() }
     }
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-        if let t = tabs.first(where:{ $0.view === webView }) { t.provisionalNavigation = nil; t.documentRevision += 1; t.dirty = false; t.error = nil; t.failedURL = nil }
-        syncUI()
+        guard let tab = tab(for:webView), tab.latestNavigation == nil || tab.latestNavigation === navigation else { return }
+        tab.provisionalNavigation = nil
+        tab.documentRevision += 1
+        tab.dirty = false; tab.error = nil; tab.failedURL = nil
+        if tab === active { syncUI() }
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        syncUI()
+        if active.view === webView { syncUI() }
         trim(keep: active.url == nil ? 1 : 2)
         scheduleIdleTrim()
     }
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        if let t = tabs.first(where:{ $0.view === webView }), t.provisionalNavigation === navigation { t.provisionalNavigation = nil }
+        guard let tab = tab(for:webView), tab.latestNavigation == nil || tab.latestNavigation === navigation else { return }
+        tab.provisionalNavigation = nil
         failed(webView,error)
     }
-    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { failed(webView,error) }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard let tab = tab(for:webView), tab.latestNavigation == nil || tab.latestNavigation === navigation else { return }
+        failed(webView,error)
+    }
     private func failed(_ v: WKWebView,_ error: Error) {
         let e = error as NSError
         guard !(e.domain == NSURLErrorDomain && e.code == NSURLErrorCancelled), !(e.domain == "WebKitErrorDomain" && e.code == 102) else { return }
-        guard let t = tabs.first(where:{ $0.view === v }) else { return }
+        guard let t = tab(for:v) else { return }
         let failedURL = (e.userInfo[NSURLErrorFailingURLErrorKey] as? URL)
             ?? (e.userInfo[NSURLErrorFailingURLStringErrorKey] as? String).flatMap(URL.init(string:))
         t.failedURL = failedURL.flatMap { Self.isWeb($0) ? $0 : nil } ?? t.url
@@ -492,11 +520,14 @@ final class Browser: NSObject, NSWindowDelegate, NSMenuItemValidation, WKNavigat
         } else {
             t.error = "페이지를 열 수 없습니다. " + e.localizedDescription
         }
-        syncUI()
+        if t === active { syncUI() }
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        tabs.first(where:{ $0.view === webView })?.error = "  페이지 프로세스가 종료되었습니다. ⌘R로 다시 열 수 있습니다."
-        syncUI()
+        guard let tab = tab(for:webView) else { return }
+        tab.latestNavigation = nil
+        tab.provisionalNavigation = nil
+        tab.error = "페이지 프로세스가 종료되었습니다. ⌘R로 다시 열 수 있습니다."
+        if tab === active { syncUI() }
     }
     func webView(_ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration, for action: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
         if let url = action.request.url, Self.isWeb(url) {
