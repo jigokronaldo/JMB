@@ -47,7 +47,14 @@ enum BrowsingActivity {
     }
 
     static func isWeb(_ url: URL) -> Bool {
-        ["http", "https"].contains(url.scheme?.lowercased() ?? "") && url.host != nil
+        guard let scheme = url.scheme else { return false }
+        switch scheme {
+        case "http", "https": break
+        default:
+            let folded = scheme.lowercased()
+            guard folded == "http" || folded == "https" else { return false }
+        }
+        return url.host(percentEncoded:true)?.isEmpty == false
     }
 
     static func shareable(_ url: URL?) -> URL? {
@@ -74,6 +81,7 @@ enum BrowsingActivity {
         .union(.urlFragmentAllowed).union(CharacterSet(charactersIn: "%#"))
 
     private static func addressURL(_ input: String) -> URL? {
+        if #available(macOS 14.0, iOS 17.0, *), let exact = URL(string:input, encodingInvalidCharacters:false) { return exact }
         guard let url = URL(string:input) else { return nil }
         // Foundation may escape an existing %2B again when a pasted path or query also contains raw Unicode.
         guard input.utf8.contains(UInt8(ascii: "%")), url.absoluteString.contains("%25"),
@@ -87,14 +95,14 @@ enum BrowsingActivity {
     }
 
     static func destination(_ text: String, using engine: SearchEngine = .google) -> URL? {
-        let whitespace = CharacterSet.whitespacesAndNewlines
-        let scalars = text.unicodeScalars
-        guard let first = scalars.first, let last = scalars.last else { return nil }
-        let value = whitespace.contains(first) || whitespace.contains(last)
-            ? text.trimmingCharacters(in: whitespace) : text
+        guard let start = text.utf8.first, let end = text.utf8.last else { return nil }
+        // Visible ASCII at both edges also covers the common case of a complete pasted URL.
+        let cleanEdges = (33...126).contains(start) && (33...126).contains(end)
+        let value = cleanEdges ? text : text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let firstByte = value.utf8.first else { return nil }
         // Only HTTP(S) schemes can open directly. Avoid a URL parse for every ordinary query.
-        if firstByte == UInt8(ascii: "h") || firstByte == UInt8(ascii: "H"), let url = addressURL(value), isWeb(url) { return url }
+        if firstByte == UInt8(ascii: "h") || firstByte == UInt8(ascii: "H"),
+           let url = addressURL(value), isWeb(url) { return url }
         let bytes = value.utf8
         let startsWithL = firstByte == UInt8(ascii: "l") || firstByte == UInt8(ascii: "L")
         if bytes.contains(UInt8(ascii: ".")) || bytes.contains(UInt8(ascii: ":")) ||
