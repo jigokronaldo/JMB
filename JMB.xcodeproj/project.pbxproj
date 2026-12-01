@@ -409,8 +409,8 @@
 				"INFOPLIST_FILE" = "Resources/Info.plist";
 				"CODE_SIGN_STYLE" = "Automatic";
 				"SDKROOT" = "macosx";
-				"MARKETING_VERSION" = "0.6.1";
-				"CURRENT_PROJECT_VERSION" = "18";
+				"MARKETING_VERSION" = "0.6.2";
+				"CURRENT_PROJECT_VERSION" = "19";
 				"MACOSX_DEPLOYMENT_TARGET" = "13.0";
 				"SUPPORTED_PLATFORMS" = "macosx";
 			};
@@ -424,8 +424,8 @@
 				"INFOPLIST_FILE" = "Resources/Info.plist";
 				"CODE_SIGN_STYLE" = "Automatic";
 				"SDKROOT" = "macosx";
-				"MARKETING_VERSION" = "0.6.1";
-				"CURRENT_PROJECT_VERSION" = "18";
+				"MARKETING_VERSION" = "0.6.2";
+				"CURRENT_PROJECT_VERSION" = "19";
 				"MACOSX_DEPLOYMENT_TARGET" = "13.0";
 				"SUPPORTED_PLATFORMS" = "macosx";
 			};

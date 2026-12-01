@@ -152,6 +152,11 @@ final class Ripple: NSView {
     }
 }
 private final class HomeSettingsButton: NSButton {
+    override var intrinsicContentSize: NSSize {
+        let content = super.intrinsicContentSize
+        return NSSize(width: ceil(content.width) + 24, height: max(32, ceil(content.height) + 8))
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         let rect = bounds.insetBy(dx: 1, dy: 1)
         let shape = NSBezierPath(roundedRect: rect, xRadius: rect.height / 2, yRadius: rect.height / 2)
@@ -189,13 +194,15 @@ final class StartPage: NSView {
         settings.isBordered = false
         settings.contentTintColor = Theme.ink
         settings.imagePosition = .imageLeading
+        settings.imageHugsTitle = true
+        settings.alignment = .center
+        settings.font = .systemFont(ofSize: 14, weight: .medium)
+        settings.setContentCompressionResistancePriority(.required, for: .horizontal)
         settings.setAccessibilityIdentifier("homeSettings")
         settings.setAccessibilityLabel("브라우저 설정")
         settings.translatesAutoresizingMaskIntoConstraints = false
         addSubview(settings)
         NSLayoutConstraint.activate([
-            settings.widthAnchor.constraint(greaterThanOrEqualToConstant: 120),
-            settings.heightAnchor.constraint(equalToConstant: 32),
             settings.trailingAnchor.constraint(equalTo: self.trailingAnchor, constant: -16),
             settings.bottomAnchor.constraint(equalTo: self.bottomAnchor, constant: -12)
         ])
