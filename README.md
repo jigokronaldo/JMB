@@ -84,7 +84,7 @@ Handoff는 현재 웹페이지의 주소를 다른 JMB에서 이어 엽니다. �
 
 맥에서는 **탭 → 새 개인정보 보호 탭**(⇧⌘N), 모바일에서는 주소창 메뉴의 **새 개인정보 보호 탭**을 사용합니다. 각 보호 탭은 전용 임시 WebKit 저장소를 쓰며 세션 복원과 Handoff에서 제외됩니다. GPT로 보내기를 선택한 내용에는 선택한 GPT 서비스의 데이터 처리 방식이 적용됩니다.
 
-일반 탭과 Instagram의 디스크 캐시는 사용한 저장소마다 24시간 간격으로 정리합니다. 앱이 종료돼 정리 시간이 지나면 다음에 그 저장소를 사용할 때 실행합니다. 로그인 쿠키, 로컬 저장소, IndexedDB는 정리 대상에서 제외됩니다.
+일반 탭, Instagram, Discord의 디스크 캐시는 각 영구 저장소를 기준으로 7일마다 정리합니다. 앱이 종료된 동안 7일이 지나면 다음에 해당 저장소를 사용할 때 정리합니다. 로그인 쿠키, 로컬 저장소, IndexedDB는 유지합니다.
 
 일반 탭과 두 채팅 패널에는 WebKit의 웹페이지 잠금 모드를 적용합니다. Apple에 따르면 이 모드는 JavaScript JIT와 일부 고급 웹 기능을 제한합니다. 기본 추적 방지는 Google Analytics, DoubleClick, Google Syndication, ScorecardResearch, Hotjar, Microsoft Clarity, Segment의 지정된 도메인에서 들어오는 제3자 요청에 적용됩니다. WebKit의 사기 사이트 경고와 알려진 호스트의 HTTPS 승격을 사용하고, macOS 15.2 및 iOS 18.2 이상에서는 HTTP로 돌아가기 전에 WebKit 경고를 표시합니다.
 

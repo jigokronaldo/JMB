@@ -94,16 +94,17 @@ enum BrowsingActivity {
 
 @MainActor
 enum CacheCare {
+    private static let cleanupInterval: TimeInterval = 7 * 24 * 60 * 60
     private static var pending: Set<String> = []
     static let types = Set([WKWebsiteDataTypeDiskCache])
     private static var scheduled: Set<String> = []
 
-    // One daily wakeup per persistent store while the app is running.
+    // Schedule the next cleanup from this store's previous cleanup date.
     static func use(_ store: WKWebsiteDataStore, profile: String, defaults: UserDefaults = .standard) {
         guard scheduled.insert(profile).inserted else { return }
         maintain(store, profile: profile, defaults: defaults) {
             let stamp = defaults.object(forKey: "cache-cleaned." + profile) as? Date ?? Date()
-            let delay = max(1, min(86400, stamp.addingTimeInterval(86400).timeIntervalSinceNow))
+            let delay = max(1, min(cleanupInterval, stamp.addingTimeInterval(cleanupInterval).timeIntervalSinceNow))
             DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
                 scheduled.remove(profile)
                 use(store, profile: profile, defaults: defaults)
@@ -115,7 +116,7 @@ enum CacheCare {
                          now: Date = Date(), completion: (() -> Void)? = nil) {
         let key = "cache-cleaned." + profile
         let last = defaults.object(forKey: key) as? Date
-        guard last.map({ now.timeIntervalSince($0) >= 86400 || $0 > now }) ?? true,
+        guard last.map({ now.timeIntervalSince($0) >= cleanupInterval || $0 > now }) ?? true,
               pending.insert(key).inserted else { completion?(); return }
         guard last != nil else {
             defaults.set(now, forKey: key); pending.remove(key); completion?(); return
