@@ -60,7 +60,10 @@ MainActor.assumeIsolated {
     let prefs = UserDefaults(suiteName: domain)!
     defer { prefs.removePersistentDomain(forName: domain) }
     let browser = Browser(defaults: prefs)
+    precondition(!descendants(browser.page).contains { $0 is WKWebView })
+    browser.openSettings()
     precondition(descendants(browser.page).compactMap { $0 as? NSButton }.contains { $0.title == "응원 팀 선택" })
+    browser.closeTab()
     prefs.set("fc-seoul", forKey: FootballScores.preference)
     @MainActor func toggle(_ browser: Browser, to state: NSControl.StateValue) {
         browser.openSettings()
@@ -79,9 +82,19 @@ MainActor.assumeIsolated {
     toggle(reopened, to: .on)
     precondition(prefs.string(forKey: FootballScores.preference) == "fc-seoul")
     precondition(descendants(reopened.page).contains { $0 is WKWebView })
+    precondition(!descendants(reopened.page).compactMap { $0 as? NSButton }.contains { $0.title == "응원 해제" })
     reopened.addPrivateTab()
     precondition(!descendants(reopened.page).contains { $0 is WKWebView })
-    print("PASS football settings persist across launches, restore favorite and exclude private Home")
+    reopened.closeTab()
+    reopened.openSettings()
+    let actions = descendants(reopened.page).compactMap { $0 as? NSButton }
+    precondition(actions.contains { $0.title == "팀 변경" })
+    let remove = actions.first { $0.title == "응원 해제" }!
+    precondition(remove.sendAction(remove.action, to: remove.target))
+    reopened.closeTab()
+    precondition(prefs.string(forKey: FootballScores.preference) == nil)
+    precondition(!descendants(reopened.page).contains { $0 is WKWebView })
+    print("PASS favorite management in settings, persistence and private Home exclusion")
 }
 
 MainActor.assumeIsolated {

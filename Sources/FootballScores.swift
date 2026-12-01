@@ -19,7 +19,20 @@ private final class ScoreCardWebView: WKWebView {
 @MainActor
 final class FootballScores: NSObject, WKNavigationDelegate, WKScriptMessageHandlerWithReply {
     static let preference = "football.followedTeam"
+    static let namePreference = "football.followedTeamName"
     static let enabledPreference = "football.showOnHome"
+
+    static func displayName(slug: String, savedName: String) -> String {
+        if !savedName.isEmpty { return savedName }
+        return slug.split(separator: "-").map {
+            ["fc", "afc", "sc", "cf", "psg"].contains($0) ? $0.uppercased() : $0.capitalized
+        }.joined(separator: " ")
+    }
+
+    static func clear(in defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: preference)
+        defaults.removeObject(forKey: namePreference)
+    }
 
     static func isEnabled(in defaults: UserDefaults) -> Bool {
         defaults.object(forKey: enabledPreference) == nil || defaults.bool(forKey: enabledPreference)
@@ -34,20 +47,22 @@ final class FootballScores: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         return URLSession(configuration: config)
     }()
     private let defaults: UserDefaults
-    private let close: () -> Void
+    private let isPicker: Bool
+    private let selected: () -> Void
     private let navigate: (URL) -> Void
     private weak var web: WKWebView?
     private var request: Task<Void, Never>?
 
-    private init(defaults: UserDefaults, close: @escaping () -> Void, navigate: @escaping (URL) -> Void) {
+    private init(defaults: UserDefaults, isPicker: Bool, selected: @escaping () -> Void, navigate: @escaping (URL) -> Void) {
         self.defaults = defaults
-        self.close = close
+        self.isPicker = isPicker
+        self.selected = selected
         self.navigate = navigate
     }
 
-    static func makeView(defaults: UserDefaults = .standard, close: @escaping () -> Void,
+    static func makeView(defaults: UserDefaults = .standard, isPicker: Bool = false, selected: @escaping () -> Void = {},
                          navigate: @escaping (URL) -> Void) -> WKWebView {
-        let bridge = FootballScores(defaults: defaults, close: close, navigate: navigate)
+        let bridge = FootballScores(defaults: defaults, isPicker: isPicker, selected: selected, navigate: navigate)
         let config = WKWebViewConfiguration()
         WebPrivacy.configure(config)
         config.websiteDataStore = .nonPersistent()
@@ -123,25 +138,25 @@ final class FootballScores: NSObject, WKNavigationDelegate, WKScriptMessageHandl
         guard Self.isEnabled(in: defaults), message.frameInfo.isMainFrame, message.webView === web, let data = message.body as? [String: String],
               let action = data["action"] else { replyHandler(nil, "Invalid request"); return }
         if action == "initial" {
-            replyHandler(defaults.string(forKey: Self.preference) ?? "", nil)
-            return
-        }
-        if action == "off" {
-            request?.cancel()
-            defaults.removeObject(forKey: Self.preference)
-            replyHandler(true, nil)
-            close()
+            replyHandler(["slug": defaults.string(forKey: Self.preference) ?? "", "picker": isPicker,
+                          "needsName": defaults.string(forKey: Self.namePreference) == nil], nil)
             return
         }
         guard let slug = data["slug"], slug.range(of: #"^[a-z0-9][a-z0-9-]{0,95}$"#, options: .regularExpression) != nil else {
             replyHandler(nil, "Invalid team or league"); return
         }
-        if action == "follow" {
-            defaults.set(slug, forKey: Self.preference)
+        let currentTeam = defaults.string(forKey: Self.preference)
+        if (isPicker && action == "follow") || (!isPicker && action == "name" && slug == currentTeam) {
+            guard let name = data["name"]?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty, name.count <= 160
+            else { replyHandler(nil, "Invalid team name"); return }
+            defaults.set(name, forKey: Self.namePreference)
+            if isPicker { defaults.set(slug, forKey: Self.preference) }
             replyHandler(true, nil)
+            if isPicker { selected() }
             return
         }
-        guard action == "team" || action == "standings" else { replyHandler(nil, "Unknown request"); return }
+        guard (isPicker && action == "standings") || (!isPicker && action == "team" && slug == currentTeam)
+        else { replyHandler(nil, "Unknown request"); return }
         // A native team picker can temporarily take focus from the browser.
         // Only the automatic match polling depends on foreground visibility.
         guard action == "standings" || visible else { replyHandler(nil, "점수 화면이 닫혀 있어요."); return }

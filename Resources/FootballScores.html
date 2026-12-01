@@ -1,25 +1,24 @@
 <!doctype html>
 <html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https://img.thesports.com/football/team/; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <style>
 :root{color-scheme:light dark;font:14px -apple-system,BlinkMacSystemFont,sans-serif;color:#163f42;background:#fbfcf6}
-*{box-sizing:border-box}body{margin:0;padding:9px 14px}header,footer,#options,.row{display:flex;align-items:center;gap:8px}
-header,footer{justify-content:space-between}header{font-weight:650}button,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:transparent;padding:4px 2px}button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid #418d81}
+*{box-sizing:border-box}body{margin:0;padding:9px 14px}footer,#options,.row{display:flex;align-items:center;gap:8px}
+footer{justify-content:space-between}button,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:transparent;padding:4px 2px}button:focus-visible,select:focus-visible,a:focus-visible{outline:2px solid #418d81}
 #options{margin:6px 0}select{min-width:0;max-width:60%;padding:3px;border-radius:5px}
-p{margin:4px 0}.row{margin:6px 0;font-weight:550}.side{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.away{text-align:right}.score{font-size:20px;white-space:nowrap;font-variant-numeric:tabular-nums}
+p{margin:4px 0}.row{margin:6px 0;font-weight:550}.side{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.side img{width:34px;height:34px;object-fit:contain;vertical-align:middle}#home{text-align:right}#away{text-align:left}.row{gap:clamp(12px,5vw,32px)}.score{font-size:20px;white-space:nowrap;font-variant-numeric:tabular-nums}
 small,footer{font-size:11px}footer{gap:4px;margin-top:4px}footer a{color:inherit}#status{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#retry{font-size:12px}[hidden]{display:none!important}
 @media(prefers-color-scheme:dark){:root{color:#f5f0df;background:#223544}}
 </style></head><body>
-<header><span id="heading">응원 팀 선택</span><span><button id="change" hidden>팀 변경</button> <button id="off">닫기</button></span></header>
-<div id="options"><select id="league" aria-label="리그"><option value="">리그 선택</option>
+<div id="options" hidden><select id="league" aria-label="리그"><option value="">리그 선택</option>
 <option value="korean-k-league-1">K리그1</option><option value="korean-k-league-2">K리그2</option>
 <option value="english-premier-league">프리미어리그</option><option value="spanish-la-liga">라리가</option>
 <option value="bundesliga">분데스리가</option><option value="italian-serie-a">세리에 A</option><option value="french-ligue-1">리그 1</option>
 <option value="japanese-j1-league">J1리그</option><option value="united-states-major-league-soccer">MLS</option>
 <option value="uefa-champions-league">챔피언스리그</option></select>
 <select id="club" aria-label="응원 팀" disabled><option>팀 선택</option></select></div>
-<div class="row" id="match" hidden><span class="side" id="home"></span><strong class="score" id="score"></strong><span class="side away" id="away"></span></div>
+<div class="row" id="match" hidden><span class="side" id="home"></span><strong class="score" id="score"></strong><span class="side" id="away"></span></div>
 <footer><span id="status" role="status"></span><button id="retry" hidden>다시 시도</button><a href="https://sportscore.com/" rel="dofollow" title="Sports data by SportScore">Powered by SportScore</a></footer>
 <script>
 'use strict';
@@ -29,7 +28,8 @@ function send(action, slug) {
 }
 
 let favorite = '';
-let picking = true;
+let picking = false;
+let needsName = false;
 let active = false;
 let generation = 0;
 let timer;
@@ -39,20 +39,6 @@ const liveStates = new Set(['live', 'inprogress', 'in_progress', 'playing', 'hal
 
 function setStatus(text) {
   el('status').textContent = text;
-}
-
-function mode(edit) {
-  picking = edit;
-  generation++;
-  clearTimeout(timer);
-  el('options').hidden = !edit;
-  el('match').hidden = true;
-  el('change').hidden = edit && !favorite;
-  el('change').textContent = edit ? '취소' : '팀 변경';
-  el('retry').hidden = true;
-  el('off').textContent = favorite ? '응원 해제' : '닫기';
-  el('heading').textContent = edit ? '응원 팀 선택' : '응원 팀';
-  setStatus('');
 }
 
 function armTimer() {
@@ -96,9 +82,39 @@ function stamp(time) {
   return date.toLocaleString('ko-KR', {month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'});
 }
 
+function showTeam(slot, name, url) {
+  if (typeof url !== 'string' || !/^https:\/\/img\.thesports\.com\/football\/team\/[a-zA-Z0-9_-]+\.[a-zA-Z0-9]+(?:\?[^#\s]*)?$/.test(url)) {
+    slot.textContent = name;
+    return;
+  }
+  const previous = slot.querySelector('img');
+  if (previous?.src === url && previous.alt === name &&
+      (!previous.dataset.retryAt || Date.now() < Number(previous.dataset.retryAt))) return;
+
+  const label = document.createElement('span');
+  label.textContent = name;
+  const image = new Image();
+  image.hidden = true;
+  image.alt = name;
+  image.title = name;
+  image.referrerPolicy = 'no-referrer';
+  image.onerror = () => {
+    image.hidden = true;
+    label.hidden = false;
+    image.dataset.retryAt = String(Date.now() + 10 * minute);
+  };
+  image.onload = () => {
+    if (!image.naturalWidth || !image.naturalHeight) { image.onerror(); return; }
+    label.hidden = true;
+    image.hidden = false;
+  };
+  slot.replaceChildren(label, image);
+  image.src = url;
+}
+
 function showMatch(match, upcoming, live) {
-  el('home').textContent = match.home;
-  el('away').textContent = match.away;
+  showTeam(el('home'), match.home, match.home_logo);
+  showTeam(el('away'), match.away, match.away_logo);
   el('score').textContent = !upcoming && validGoal(match.home_score) && validGoal(match.away_score)
     ? match.home_score + ' – ' + match.away_score : 'VS';
   let phase = upcoming ? '예정' : '종료';
@@ -120,10 +136,13 @@ async function refresh() {
     const data = JSON.parse(await send('team', favorite));
     if (key !== generation) return;
     if (data.team?.slug !== favorite || !Array.isArray(data.matches)) throw Error();
+    if (needsName && data.team.name) {
+      needsName = false;
+      window.webkit.messageHandlers.scores.postMessage({action:'name', slug:favorite, name:data.team.name}).catch(() => {});
+    }
     const rows = data.matches.filter(match => match.home_slug === favorite || match.away_slug === favorite);
     const {live, played, next} = pickMatch(rows);
     const match = live || played || next;
-    el('heading').textContent = data.team.name;
     el('match').hidden = !match;
     if (match) showMatch(match, match === next, !!live);
     else setStatus('등록된 경기가 없어요.');
@@ -173,30 +192,20 @@ el('club').onchange = async () => {
   const select = el('club');
   const slug = select.value;
   if (!slug) return;
-  const name = select.selectedOptions[0].text;
-  await send('follow', slug);
-  favorite = slug;
-  mode(false);
-  el('heading').textContent = name;
-  refresh();
-};
-el('change').onclick = () => {
-  if (picking) {
-    mode(false);
-    refresh();
-  } else {
-    mode(true);
+  select.disabled = true;
+  try {
+    await window.webkit.messageHandlers.scores.postMessage({action: 'follow', slug, name: select.selectedOptions[0].text});
+  } catch {
+    select.disabled = false;
+    setStatus('응원 팀을 저장할 수 없어요.');
   }
 };
-el('off').onclick = () => {
-  clearTimeout(timer);
-  generation++;
-  send('off').catch(() => {});
-};
 el('retry').onclick = () => picking ? loadTeams() : refresh();
-send('initial').then(slug => {
-  favorite = slug;
-  mode(!slug);
-  if (slug) refresh();
+send('initial').then(state => {
+  favorite = state.slug;
+  picking = state.picker;
+  needsName = state.needsName;
+  el('options').hidden = !picking;
+  if (!picking) refresh();
 });
 </script></body></html>

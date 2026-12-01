@@ -131,6 +131,11 @@ private struct TabButton: View {
 }
 
 private struct BrowserSettings: View {
+    let isPrivate: Bool
+    let navigate: (URL) -> Void
+    @AppStorage(FootballScores.preference) private var favorite = ""
+    @AppStorage(FootballScores.namePreference) private var favoriteName = ""
+    @State private var choosing = false
     @AppStorage(FootballScores.enabledPreference) private var showsFootballScores = true
     @AppStorage("searchEngine") private var engine = SearchEngine.google.rawValue
     @AppStorage(AppearanceMode.defaultsKey) private var appearance: AppearanceMode = .system
@@ -155,11 +160,31 @@ private struct BrowserSettings: View {
                         .labelsHidden().fixedSize()
                 }
             } header: { Text("브라우저 설정").font(.title.bold()).foregroundStyle(BrowserTint.ink.swiftUIColor) }
+            if !isPrivate {
+                Section("응원 팀") {
+                    if !favorite.isEmpty {
+                        Text(FootballScores.displayName(slug: favorite, savedName: favoriteName))
+                    }
+                    Button(choosing ? "취소" : (favorite.isEmpty ? "응원 팀 선택" : "팀 변경")) { choosing.toggle() }
+                        .disabled(!showsFootballScores)
+                    if choosing && showsFootballScores {
+                        ScoresWebView(isPicker: true, selected: { choosing = false }, navigate: navigate)
+                            .frame(height: 76).listRowInsets(EdgeInsets())
+                    }
+                    if !favorite.isEmpty {
+                        Button("응원 해제") {
+                            choosing = false
+                            FootballScores.clear()
+                        }
+                    }
+                }
+            }
             Section("패스키") {
                 Button("JMB 패스키 사용 설정") { Task { message = await Passkeys.requestBrowserAccess() } }
                 Button("패스키 제공자 설정") { Task { message = await Passkeys.configureProvider() } }
             }
         }
+        .onChange(of: showsFootballScores) { if !showsFootballScores { choosing = false } }
         .pickerStyle(.menu)
         .scrollContentBackground(.hidden).background(BrowserTint.chrome.swiftUIColor)
         .alert("패스키", isPresented: Binding(get: { !message.isEmpty }, set: { if !$0 { message = "" } })) {
@@ -169,38 +194,24 @@ private struct BrowserSettings: View {
 }
 
 private struct ScoresWebView: UIViewRepresentable {
-    let close: () -> Void
+    var isPicker = false
+    var selected: () -> Void = {}
     let navigate: (URL) -> Void
-    func makeUIView(context: Context) -> WKWebView { FootballScores.makeView(close: close, navigate: navigate) }
+    func makeUIView(context: Context) -> WKWebView {
+        FootballScores.makeView(isPicker: isPicker, selected: selected, navigate: navigate)
+    }
     func updateUIView(_ uiView: WKWebView, context: Context) {}
 }
 
-private struct HomeScores: View {
-    @AppStorage(FootballScores.preference) private var favorite = ""
-    @State private var choosing = false
-    let navigate: (URL) -> Void
-
-    var body: some View {
-        if choosing || !favorite.isEmpty {
-            ScoresWebView(close: { choosing = false }, navigate: navigate)
-                .frame(height: 112).clipShape(RoundedRectangle(cornerRadius: 12))
-        } else {
-            Button { choosing = true } label: {
-                Label("응원 팀 선택", systemImage: "sportscourt")
-                    .font(.subheadline.weight(.semibold)).padding(.horizontal, 10).frame(minHeight: 44)
-            }.buttonStyle(.plain).foregroundStyle(BrowserTint.ink.swiftUIColor)
-        }
-    }
-}
-
 private struct Page: View {
+    @AppStorage(FootballScores.preference) private var favorite = ""
     @AppStorage(FootballScores.enabledPreference) private var showsFootballScores = true
     @ObservedObject var tab: MobileTab
     let focus: () -> Void
     let openSettings: () -> Void
     var body: some View {
         ZStack {
-            if tab.isSettings { BrowserSettings() }
+            if tab.isSettings { BrowserSettings(isPrivate: tab.isPrivate) { [weak tab] in tab?.visit($0) } }
             else if let web = tab.web { Surface(web: web).id(ObjectIdentifier(web)) }
             else {
                 HomeCoast().overlay(alignment: .bottomTrailing) {
@@ -230,10 +241,11 @@ private struct Page: View {
                     }.buttonStyle(.plain)
                         .frame(maxWidth: 640)
                         .padding(.horizontal, 20)
-                    if !tab.isPrivate && showsFootballScores {
-                        HomeScores { [weak tab] url in tab?.visit(url) }
+                    if !tab.isPrivate && showsFootballScores && !favorite.isEmpty {
+                        ScoresWebView { [weak tab] url in tab?.visit(url) }
+                            .frame(height: 80).clipShape(RoundedRectangle(cornerRadius: 12))
                             .frame(maxWidth: 640).padding(.horizontal, 20)
-                            .id(tab.id)
+                            .id(tab.id.uuidString + favorite)
                     }
                 }
             }

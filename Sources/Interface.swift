@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 
 enum Theme {
     static let accent = NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? NSColor(srgbRed: 0.43, green: 0.82, blue: 0.75, alpha: 1) : NSColor(srgbRed: 0.06, green: 0.37, blue: 0.32, alpha: 1) }
@@ -173,53 +174,6 @@ private final class HomeSettingsButton: NSButton {
     }
 }
 
-private final class HomeScorePanel: NSView {
-    private let defaults: UserDefaults
-    private let navigate: (URL) -> Void
-    private var expanded = false
-    private let choose = NSButton()
-
-    init(defaults: UserDefaults, navigate: @escaping (URL) -> Void) {
-        self.defaults = defaults
-        self.navigate = navigate
-        super.init(frame: .zero)
-        choose.title = "응원 팀 선택"
-        choose.image = NSImage(systemSymbolName: "sportscourt", accessibilityDescription: nil)
-        choose.imagePosition = .imageLeading
-        choose.bezelStyle = .rounded
-        choose.target = self
-        choose.action = #selector(showScores)
-        choose.translatesAutoresizingMaskIntoConstraints = false
-        addSubview(choose)
-        NSLayoutConstraint.activate([choose.centerXAnchor.constraint(equalTo: centerXAnchor),
-                                     choose.centerYAnchor.constraint(equalTo: centerYAnchor)])
-        if defaults.string(forKey: FootballScores.preference) != nil { showScores() }
-    }
-
-    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: expanded ? 112 : 28) }
-
-    @objc private func showScores() {
-        guard !expanded else { return }
-        expanded = true
-        choose.isHidden = true
-        invalidateIntrinsicContentSize()
-        let web = FootballScores.makeView(defaults: defaults, close: { [weak self] in self?.collapse() }, navigate: navigate)
-        web.wantsLayer = true
-        web.layer?.cornerRadius = 12
-        web.layer?.masksToBounds = true
-        fill(web, in: self)
-    }
-
-    private func collapse() {
-        subviews.filter { $0 !== choose }.forEach { $0.removeFromSuperview() }
-        expanded = false
-        choose.isHidden = false
-        invalidateIntrinsicContentSize()
-    }
-
-    required init?(coder: NSCoder) { fatalError() }
-}
-
 final class StartPage: NSView {
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { true }
@@ -265,8 +219,12 @@ final class StartPage: NSView {
         search.font = .systemFont(ofSize: 20)
         search.target = target; search.action = action
         let group = stack([brand,search], vertical: true, spacing: 20)
-        if !isPrivate && target.showsFootballScores {
-            let scores = HomeScorePanel(defaults: defaults) { [weak target] in target?.navigate($0) }
+        if !isPrivate, target.showsFootballScores, defaults.string(forKey: FootballScores.preference)?.isEmpty == false {
+            let scores = FootballScores.makeView(defaults: defaults) { [weak target] in target?.navigate($0) }
+            scores.wantsLayer = true
+            scores.layer?.cornerRadius = 12
+            scores.layer?.masksToBounds = true
+            scores.heightAnchor.constraint(equalToConstant: 80).isActive = true
             group.addArrangedSubview(scores)
             group.setCustomSpacing(10, after: search)
             scores.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
@@ -293,7 +251,18 @@ final class BrowserSettingsView: ChromeSurface {
     let appearancePicker = NSPopUpButton()
     let engine = NSPopUpButton()
 
-    init(browser: Browser) {
+    private let defaults: UserDefaults
+    private weak var browser: Browser?
+    private let teamName = label("", size: 14)
+    private let changeTeam = NSButton()
+    private let clearTeam = NSButton()
+    private let teamColumn = NSStackView()
+    private var teamPicker: WKWebView?
+    private var teamSettingsRow: NSGridRow?
+
+    init(browser: Browser, defaults: UserDefaults) {
+        self.browser = browser
+        self.defaults = defaults
         super.init(frame: .zero)
         let title = label("브라우저 설정", size: 28, weight: .bold)
         title.textColor = Theme.ink
@@ -312,15 +281,26 @@ final class BrowserSettingsView: ChromeSurface {
         footballSwitch.setAccessibilityLabel("홈에 축구 점수 표시")
         footballSwitch.target = browser
         footballSwitch.action = #selector(Browser.toggleFootballScores(_:))
+        teamColumn.orientation = .vertical
+        teamColumn.alignment = .leading
+        changeTeam.target = self
+        changeTeam.action = #selector(toggleTeamPicker)
+        clearTeam.title = "응원 해제"
+        clearTeam.target = self
+        clearTeam.action = #selector(removeTeam)
+        teamColumn.addArrangedSubview(stack([teamName, changeTeam, clearTeam]))
         let passkeys = NSButton(title: "JMB 패스키 사용 설정", target: browser, action: #selector(Browser.enablePasskeys))
         let provider = NSButton(title: "패스키 제공자 설정", target: browser, action: #selector(Browser.configurePasskeys))
         let grid = NSGridView(views: [
             [label("화면 모드", size: 14), appearancePicker],
             [label("검색 엔진", size: 14), engine],
             [label("홈에 축구 점수 표시", size: 14), footballSwitch],
+            [label("응원 팀", size: 14), teamColumn],
             [label("패스키", size: 14), passkeys],
             [NSGridCell.emptyContentView, provider]
         ])
+        teamSettingsRow = grid.cell(for: teamColumn)?.row
+        updateFootball()
         grid.rowSpacing = 12
         grid.columnSpacing = 18
         grid.xPlacement = .leading
@@ -332,5 +312,41 @@ final class BrowserSettingsView: ChromeSurface {
             form.topAnchor.constraint(equalTo: topAnchor, constant: 32)
         ])
     }
+    func updateFootball() {
+        dismissPicker()
+        teamSettingsRow?.isHidden = browser?.active.isPrivate == true
+        let slug = defaults.string(forKey: FootballScores.preference) ?? ""
+        let saved = defaults.string(forKey: FootballScores.namePreference) ?? ""
+        teamName.stringValue = FootballScores.displayName(slug: slug, savedName: saved)
+        teamName.isHidden = slug.isEmpty
+        changeTeam.title = slug.isEmpty ? "응원 팀 선택" : "팀 변경"
+        changeTeam.isEnabled = FootballScores.isEnabled(in: defaults)
+        clearTeam.isHidden = slug.isEmpty
+    }
+
+    @objc private func toggleTeamPicker() {
+        if teamPicker != nil { updateFootball(); return }
+        changeTeam.title = "취소"
+        let picker = FootballScores.makeView(defaults: defaults, isPicker: true, selected: { [weak self] in
+            self?.updateFootball()
+        }, navigate: { [weak browser] in browser?.navigate($0) })
+        teamPicker = picker
+        teamColumn.addArrangedSubview(picker)
+        NSLayoutConstraint.activate([picker.widthAnchor.constraint(equalToConstant: 320),
+                                     picker.heightAnchor.constraint(equalToConstant: 76)])
+    }
+
+    @objc private func removeTeam() {
+        FootballScores.clear(in: defaults)
+        updateFootball()
+    }
+
+    private func dismissPicker() {
+        guard let teamPicker else { return }
+        teamColumn.removeArrangedSubview(teamPicker)
+        teamPicker.removeFromSuperview()
+        self.teamPicker = nil
+    }
+
     required init?(coder: NSCoder) { fatalError() }
 }

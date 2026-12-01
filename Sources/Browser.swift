@@ -67,6 +67,7 @@ final class Browser: NSObject, NSWindowDelegate, NSMenuItemValidation, WKNavigat
 
     @objc func toggleFootballScores(_ sender: NSSwitch) {
         defaults.set(sender.state == .on, forKey: FootballScores.enabledPreference)
+        settingsPage?.updateFootball()
     }
 
     var appearanceMode: AppearanceMode {
@@ -256,7 +257,7 @@ final class Browser: NSObject, NSWindowDelegate, NSMenuItemValidation, WKNavigat
             settingsPage = nil
         }
         if t.isSettings {
-            let settings = BrowserSettingsView(browser: self)
+            let settings = BrowserSettingsView(browser: self, defaults: defaults)
             fill(settings, in: page)
             settingsPage = settings
         } else if let url = t.url {
