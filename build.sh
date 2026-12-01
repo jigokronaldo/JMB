@@ -7,6 +7,6 @@ swiftc -swift-version 5 -Osize -target "$(uname -m)-apple-macos13.0" -module-nam
 strip -x "$destination/Contents/MacOS/JMB"
 cp Resources/Info.plist "$destination/Contents/Info.plist"
 plutil -replace CFBundleIdentifier -string local.jmb.browser "$destination/Contents/Info.plist"
-cp Resources/Assistant.txt Resources/JMB.icns "$destination/Contents/Resources/"
+cp Resources/Assistant.txt Resources/FootballScores.html Resources/JMB.icns "$destination/Contents/Resources/"
 xattr -d com.apple.FinderInfo "$destination" 2>/dev/null || true
 codesign --force --sign - --identifier local.jmb.browser "$destination"

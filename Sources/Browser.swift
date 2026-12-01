@@ -39,7 +39,8 @@ final class Browser: NSObject, NSWindowDelegate, NSMenuItemValidation, WKNavigat
     let page = NSView()
     private let columns = NSSplitViewController()
     var row: NSSplitView { columns.splitView }
-    let tabBar = NSStackView()
+    let tabBar = NSView()
+    private var tabItems = [UUID: TabStripItem]()
     let tabsScroll = NSScrollView()
     let notice = NSTextField(wrappingLabelWithString: "")
     private var noticeBar: NSStackView!
@@ -62,6 +63,12 @@ final class Browser: NSObject, NSWindowDelegate, NSMenuItemValidation, WKNavigat
     var panelWindow: NSWindow?
     var startPage: StartPage?
     private var settingsPage: BrowserSettingsView?
+    var showsFootballScores: Bool { FootballScores.isEnabled(in: defaults) }
+
+    @objc func toggleFootballScores(_ sender: NSSwitch) {
+        defaults.set(sender.state == .on, forKey: FootballScores.enabledPreference)
+    }
+
     var appearanceMode: AppearanceMode {
         defaults.string(forKey: AppearanceMode.defaultsKey).flatMap(AppearanceMode.init(rawValue:)) ?? .system
     }
@@ -119,7 +126,6 @@ final class Browser: NSObject, NSWindowDelegate, NSMenuItemValidation, WKNavigat
         tabsScroll.drawsBackground = false
         tabsScroll.hasHorizontalScroller = true; tabsScroll.autohidesScrollers = true
         tabsScroll.scrollerStyle = .overlay
-        tabBar.orientation = .horizontal; tabBar.alignment = .centerY; tabBar.spacing = 4
         tabsScroll.documentView = tabBar
         let bar = stack([tabsScroll,add],spacing:4)
         bar.edgeInsets = .init(top:0,left:8,bottom:0,right:8)
@@ -261,7 +267,7 @@ final class Browser: NSObject, NSWindowDelegate, NSMenuItemValidation, WKNavigat
                 if v.url == nil { v.load(request(for:url)) }
             }
         } else if !reuseHome {
-            let home = StartPage(target:self, action:#selector(enterAddress(_:)), isPrivate: t.isPrivate)
+            let home = StartPage(target:self, action:#selector(enterAddress(_:)), isPrivate: t.isPrivate, defaults: defaults)
             fill(home,in:page); startPage = home; updateSearchHints()
         }
         address.stringValue = t.url?.absoluteString ?? ""
@@ -376,33 +382,24 @@ final class Browser: NSObject, NSWindowDelegate, NSMenuItemValidation, WKNavigat
         }
     }
     private func renderTabs(revealActive: Bool = true) {
-        var items = tabBar.arrangedSubviews.compactMap { $0 as? TabStripItem }
-        if items.map(\.tabID) != tabs.map(\.id) {
-            let desired = Set(tabs.map(\.id))
-            for index in items.indices.reversed() where !desired.contains(items[index].tabID) {
-                let item = items.remove(at: index)
-                tabBar.removeArrangedSubview(item)
-                item.removeFromSuperview()
+        var x: CGFloat = 0
+        for (index, tab) in tabs.enumerated() {
+            let item: TabStripItem
+            if let existing = tabItems[tab.id] {
+                item = existing
+            } else {
+                item = TabStripItem(tab: tab, target: self)
+                tabItems[tab.id] = item
+                tabBar.addSubview(item)
             }
-            for (index, tab) in tabs.enumerated() where index == items.count || items[index].tabID != tab.id {
-                let item: TabStripItem
-                if let oldIndex = items.firstIndex(where: { $0.tabID == tab.id }) {
-                    item = items.remove(at: oldIndex)
-                    tabBar.removeArrangedSubview(item)
-                    item.removeFromSuperview()
-                } else {
-                    item = TabStripItem(tab: tab, target: self)
-                }
-                items.insert(item, at: index)
-                tabBar.insertArrangedSubview(item, at: index)
-            }
+            item.update(title: (tab.isPrivate ? "비공개 · " : "") + tab.title, selected: index == current)
+            let frame = NSRect(x: x, y: 2, width: item.preferredWidth, height: TabStripItem.stripHeight - 4)
+            if item.frame != frame { item.frame = frame }
+            x = frame.maxX + 4
         }
-        for (index,item) in items.enumerated() {
-            item.update(title: (tabs[index].isPrivate ? "비공개 · " : "") + tabs[index].title, selected:index == current)
-        }
-        tabBar.setFrameSize(NSSize(width:ceil(tabBar.fittingSize.width),height:TabStripItem.stripHeight))
-        tabBar.layoutSubtreeIfNeeded()
-        if revealActive { items[current].scrollToVisible(items[current].bounds) }
+        let size = NSSize(width: max(0, x - 4), height: TabStripItem.stripHeight)
+        if tabBar.frame.size != size { tabBar.setFrameSize(size) }
+        if revealActive, let item = tabItems[active.id] { item.scrollToVisible(item.bounds) }
     }
     private func tabIndex(for sender: NSButton) -> Int? {
         guard let id = sender.identifier?.rawValue else { return nil }
@@ -427,7 +424,9 @@ final class Browser: NSObject, NSWindowDelegate, NSMenuItemValidation, WKNavigat
         if tabs.count == 1 && active.url == nil && !active.isSettings { window.performClose(nil); return }
         let wasActive = index == current
         let origin = tabs[index].settingsOrigin
-        tabs.remove(at:index).releaseView()
+        let closed = tabs.remove(at:index)
+        tabItems.removeValue(forKey: closed.id)?.removeFromSuperview()
+        closed.releaseView()
         if wasActive {
             if tabs.isEmpty { tabs.append(Tab()) }
             select(tabs.firstIndex(where: { $0 === origin }) ?? min(index,tabs.count-1))

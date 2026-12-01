@@ -53,6 +53,38 @@ MainActor.assumeIsolated {
 }
 
 MainActor.assumeIsolated {
+    @MainActor func descendants(_ view: NSView) -> [NSView] {
+        view.subviews.flatMap { [$0] + descendants($0) }
+    }
+    let domain = "local.jmb.football-test." + UUID().uuidString
+    let prefs = UserDefaults(suiteName: domain)!
+    defer { prefs.removePersistentDomain(forName: domain) }
+    let browser = Browser(defaults: prefs)
+    precondition(descendants(browser.page).compactMap { $0 as? NSButton }.contains { $0.title == "응원 팀 선택" })
+    prefs.set("fc-seoul", forKey: FootballScores.preference)
+    @MainActor func toggle(_ browser: Browser, to state: NSControl.StateValue) {
+        browser.openSettings()
+        let control = descendants(browser.page).compactMap { $0 as? NSSwitch }.first!
+        precondition(control.state != state)
+        control.state = state
+        precondition(control.sendAction(control.action, to: control.target))
+        browser.closeTab()
+    }
+    toggle(browser, to: .off)
+    let reopened = Browser(defaults: prefs)
+    for home in [browser.page, reopened.page] {
+        precondition(!descendants(home).contains { $0 is WKWebView })
+        precondition(!descendants(home).compactMap { $0 as? NSButton }.contains { $0.title == "응원 팀 선택" })
+    }
+    toggle(reopened, to: .on)
+    precondition(prefs.string(forKey: FootballScores.preference) == "fc-seoul")
+    precondition(descendants(reopened.page).contains { $0 is WKWebView })
+    reopened.addPrivateTab()
+    precondition(!descendants(reopened.page).contains { $0 is WKWebView })
+    print("PASS football settings persist across launches, restore favorite and exclude private Home")
+}
+
+MainActor.assumeIsolated {
     _ = NSApplication.shared
     let domain = "local.jmb.fixture." + UUID().uuidString
     let prefs = UserDefaults(suiteName: domain)!

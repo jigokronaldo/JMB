@@ -3,9 +3,13 @@ import AppKit
 @MainActor
 final class TabStripItem: NSView {
     static let stripHeight: CGFloat = 38
+    private static let titleInset: CGFloat = 8
+    private static let closeWidth: CGFloat = 24
+    private static let trailingInset: CGFloat = 1
     let tabID: UUID
     let titleButton: NSButton
     let closeButton: NSButton
+    private(set) var preferredWidth: CGFloat = 80
     private var selected = false
     private var displayedTitle: String?
 
@@ -19,7 +23,6 @@ final class TabStripItem: NSView {
         for button in [titleButton,closeButton] {
             button.identifier = id
             button.isBordered = false
-            button.translatesAutoresizingMaskIntoConstraints = false
             addSubview(button)
         }
         titleButton.setButtonType(.toggle)
@@ -28,23 +31,17 @@ final class TabStripItem: NSView {
         closeButton.controlSize = .small
         closeButton.image = closeButton.image?.withSymbolConfiguration(.init(pointSize:11,weight:.semibold))
         closeButton.contentTintColor = .labelColor
-        NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant:Self.stripHeight - 4),
-            widthAnchor.constraint(greaterThanOrEqualToConstant:80),
-            widthAnchor.constraint(lessThanOrEqualToConstant:192),
-            titleButton.leadingAnchor.constraint(equalTo:leadingAnchor,constant:8),
-            titleButton.centerYAnchor.constraint(equalTo:centerYAnchor),
-            titleButton.heightAnchor.constraint(equalTo:heightAnchor),
-            titleButton.trailingAnchor.constraint(equalTo:closeButton.leadingAnchor),
-            closeButton.widthAnchor.constraint(equalToConstant:24),
-            closeButton.heightAnchor.constraint(equalTo:heightAnchor),
-            closeButton.trailingAnchor.constraint(equalTo:trailingAnchor,constant:-1),
-            closeButton.centerYAnchor.constraint(equalTo:centerYAnchor)
-        ])
         setAccessibilityElement(false)
     }
 
     required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        let closeX = bounds.maxX - Self.trailingInset - Self.closeWidth
+        closeButton.frame = NSRect(x: closeX, y: bounds.minY, width: Self.closeWidth, height: bounds.height)
+        titleButton.frame = NSRect(x: Self.titleInset, y: bounds.minY, width: max(0, closeX - Self.titleInset), height: bounds.height)
+    }
 
     func update(title: String, selected: Bool) {
         // AppKit toggles the title button before dispatching its selection action.
@@ -59,6 +56,8 @@ final class TabStripItem: NSView {
         titleButton.setAccessibilityLabel(title)
         closeButton.toolTip = title + " 탭 닫기"
         closeButton.setAccessibilityLabel(title + " 탭 닫기")
+        let width = Self.titleInset + ceil(titleButton.intrinsicContentSize.width) + Self.closeWidth + Self.trailingInset
+        preferredWidth = min(192, max(80, width))
         needsDisplay = true
     }
 

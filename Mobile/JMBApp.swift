@@ -131,6 +131,7 @@ private struct TabButton: View {
 }
 
 private struct BrowserSettings: View {
+    @AppStorage(FootballScores.enabledPreference) private var showsFootballScores = true
     @AppStorage("searchEngine") private var engine = SearchEngine.google.rawValue
     @AppStorage(AppearanceMode.defaultsKey) private var appearance: AppearanceMode = .system
     @State private var message = ""
@@ -143,6 +144,15 @@ private struct BrowserSettings: View {
                 }
                 Picker("검색 엔진", selection: $engine) {
                     ForEach(SearchEngine.allCases, id: \.rawValue) { Text($0.rawValue).tag($0.rawValue) }
+                }
+                HStack {
+                    Text("홈에 축구 점수 표시")
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { showsFootballScores.toggle() }
+                        .accessibilityHidden(true)
+                    Toggle("홈에 축구 점수 표시", isOn: $showsFootballScores)
+                        .labelsHidden().fixedSize()
                 }
             } header: { Text("브라우저 설정").font(.title.bold()).foregroundStyle(BrowserTint.ink.swiftUIColor) }
             Section("패스키") {
@@ -158,7 +168,33 @@ private struct BrowserSettings: View {
     }
 }
 
+private struct ScoresWebView: UIViewRepresentable {
+    let close: () -> Void
+    let navigate: (URL) -> Void
+    func makeUIView(context: Context) -> WKWebView { FootballScores.makeView(close: close, navigate: navigate) }
+    func updateUIView(_ uiView: WKWebView, context: Context) {}
+}
+
+private struct HomeScores: View {
+    @AppStorage(FootballScores.preference) private var favorite = ""
+    @State private var choosing = false
+    let navigate: (URL) -> Void
+
+    var body: some View {
+        if choosing || !favorite.isEmpty {
+            ScoresWebView(close: { choosing = false }, navigate: navigate)
+                .frame(height: 112).clipShape(RoundedRectangle(cornerRadius: 12))
+        } else {
+            Button { choosing = true } label: {
+                Label("응원 팀 선택", systemImage: "sportscourt")
+                    .font(.subheadline.weight(.semibold)).padding(.horizontal, 10).frame(minHeight: 44)
+            }.buttonStyle(.plain).foregroundStyle(BrowserTint.ink.swiftUIColor)
+        }
+    }
+}
+
 private struct Page: View {
+    @AppStorage(FootballScores.enabledPreference) private var showsFootballScores = true
     @ObservedObject var tab: MobileTab
     let focus: () -> Void
     let openSettings: () -> Void
@@ -194,6 +230,11 @@ private struct Page: View {
                     }.buttonStyle(.plain)
                         .frame(maxWidth: 640)
                         .padding(.horizontal, 20)
+                    if !tab.isPrivate && showsFootballScores {
+                        HomeScores { [weak tab] url in tab?.visit(url) }
+                            .frame(maxWidth: 640).padding(.horizontal, 20)
+                            .id(tab.id)
+                    }
                 }
             }
             if let error = tab.error {

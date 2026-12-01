@@ -173,6 +173,53 @@ private final class HomeSettingsButton: NSButton {
     }
 }
 
+private final class HomeScorePanel: NSView {
+    private let defaults: UserDefaults
+    private let navigate: (URL) -> Void
+    private var expanded = false
+    private let choose = NSButton()
+
+    init(defaults: UserDefaults, navigate: @escaping (URL) -> Void) {
+        self.defaults = defaults
+        self.navigate = navigate
+        super.init(frame: .zero)
+        choose.title = "응원 팀 선택"
+        choose.image = NSImage(systemSymbolName: "sportscourt", accessibilityDescription: nil)
+        choose.imagePosition = .imageLeading
+        choose.bezelStyle = .rounded
+        choose.target = self
+        choose.action = #selector(showScores)
+        choose.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(choose)
+        NSLayoutConstraint.activate([choose.centerXAnchor.constraint(equalTo: centerXAnchor),
+                                     choose.centerYAnchor.constraint(equalTo: centerYAnchor)])
+        if defaults.string(forKey: FootballScores.preference) != nil { showScores() }
+    }
+
+    override var intrinsicContentSize: NSSize { NSSize(width: NSView.noIntrinsicMetric, height: expanded ? 112 : 28) }
+
+    @objc private func showScores() {
+        guard !expanded else { return }
+        expanded = true
+        choose.isHidden = true
+        invalidateIntrinsicContentSize()
+        let web = FootballScores.makeView(defaults: defaults, close: { [weak self] in self?.collapse() }, navigate: navigate)
+        web.wantsLayer = true
+        web.layer?.cornerRadius = 12
+        web.layer?.masksToBounds = true
+        fill(web, in: self)
+    }
+
+    private func collapse() {
+        subviews.filter { $0 !== choose }.forEach { $0.removeFromSuperview() }
+        expanded = false
+        choose.isHidden = false
+        invalidateIntrinsicContentSize()
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+}
+
 final class StartPage: NSView {
     override var isFlipped: Bool { true }
     override var isOpaque: Bool { true }
@@ -187,7 +234,7 @@ final class StartPage: NSView {
 
     let search = searchField("검색어 또는 웹 주소")
     let isPrivate: Bool
-    init(target: Browser, action: Selector, isPrivate: Bool) {
+    init(target: Browser, action: Selector, isPrivate: Bool, defaults: UserDefaults) {
         self.isPrivate = isPrivate
         super.init(frame: .zero)
         let settings = HomeSettingsButton(title: "브라우저 설정", image: NSImage(systemSymbolName: "gearshape", accessibilityDescription: nil)!, target: target, action: #selector(Browser.openSettings))
@@ -218,6 +265,12 @@ final class StartPage: NSView {
         search.font = .systemFont(ofSize: 20)
         search.target = target; search.action = action
         let group = stack([brand,search], vertical: true, spacing: 20)
+        if !isPrivate && target.showsFootballScores {
+            let scores = HomeScorePanel(defaults: defaults) { [weak target] in target?.navigate($0) }
+            group.addArrangedSubview(scores)
+            group.setCustomSpacing(10, after: search)
+            scores.widthAnchor.constraint(equalTo: group.widthAnchor).isActive = true
+        }
         group.alignment = .centerX
         addSubview(group)
         group.translatesAutoresizingMaskIntoConstraints = false
@@ -254,11 +307,17 @@ final class BrowserSettingsView: ChromeSurface {
         engine.setAccessibilityLabel("검색 엔진")
         engine.target = browser
         engine.action = #selector(Browser.pickSettingsEngine(_:))
+        let footballSwitch = NSSwitch()
+        footballSwitch.state = browser.showsFootballScores ? .on : .off
+        footballSwitch.setAccessibilityLabel("홈에 축구 점수 표시")
+        footballSwitch.target = browser
+        footballSwitch.action = #selector(Browser.toggleFootballScores(_:))
         let passkeys = NSButton(title: "JMB 패스키 사용 설정", target: browser, action: #selector(Browser.enablePasskeys))
         let provider = NSButton(title: "패스키 제공자 설정", target: browser, action: #selector(Browser.configurePasskeys))
         let grid = NSGridView(views: [
             [label("화면 모드", size: 14), appearancePicker],
             [label("검색 엔진", size: 14), engine],
+            [label("홈에 축구 점수 표시", size: 14), footballSwitch],
             [label("패스키", size: 14), passkeys],
             [NSGridCell.emptyContentView, provider]
         ])
